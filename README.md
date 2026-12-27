@@ -37,7 +37,7 @@ adb shell am start -S -n com.bignumbersclone/.MainActivity --es today 2026-12-24
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 ```
 
-The 59 tests need no phone. They cover billing dates, totals, matching, CSV import, the database and its upgrade,
+The 61 tests need no phone. They cover billing dates, totals, matching, CSV import, the database and its upgrade,
 reminders, app lock, and the real screens: adding a subscription, turning pages, quick taps, control names and sizes. Five screens are compared with the
 approved pictures in `app/src/test/screens`. After an intended change, delete a picture and run the tests to record it
 again. The pictures are drawn by Robolectric, which leaves out the blur under the bars.

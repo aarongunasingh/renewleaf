@@ -184,11 +184,12 @@ class StorageTest {
     @Test fun `with the app locked a reminder names no service and no price`() {
         val plans = listOf(Subscription(name = "Netflix", amountCents = 1999, anchor = christmasEve), Subscription(name = "Gym", amountCents = 3999, anchor = christmasEve))
         val eve = christmasEve.minusDays(1)
-        assertEquals("2 subscriptions renew tomorrow" to "Gym, Netflix. $59.98 in total.", Reminders.message(plans, eve, "$", locked = false))
-        val (title, text) = Reminders.message(plans, eve, "$", locked = true)!!
+        assertEquals("2 subscriptions renew tomorrow" to "Gym, Netflix. $59.98 in total.", Reminders.message(plans, eve.atTime(9, 0), "$", locked = false))
+        val (title, text) = Reminders.message(plans, eve.atTime(9, 0), "$", locked = true)!!
         assertEquals("2 subscriptions renew tomorrow", title)
         for (secret in listOf("Netflix", "Gym", "$")) assertTrue(secret, secret !in title + text)
-        assertEquals(null, Reminders.message(plans, christmasEve, "$", locked = false))
+        assertEquals(null, Reminders.message(plans, christmasEve.atTime(9, 0), "$", locked = false))
+        assertEquals("too early, the next run is at nine", null, Reminders.message(plans, eve.atTime(7, 30), "$", locked = false))
     }
 
     private fun message(model: MainViewModel): String {
@@ -310,14 +311,13 @@ class ScreenTest {
         open("video", "Remaining this month")
         model { it.save(Subscription(name = "Domain", amountCents = 1200, cadence = Cadence.YEARLY, anchor = LocalDate.of(2023, 3, 5))) }
         ui.waitUntil(10_000) { saved().any { it.name == "Domain" } }
-        repeat(3) { ui.onNodeWithContentDescription("Next month").performClick(); ui.waitForIdle() }
-        await(hasText("Due in March")); ui.onNodeWithText("Domain").performScrollTo().performClick()
+        model { it.pinToday(LocalDate.of(2027, 3, 1)) }
+        await(hasText("Domain")); ui.onNodeWithText("Domain").performScrollTo().performClick()
         ui.onNodeWithText("Edit subscription").performScrollTo().performClick(); ui.waitForIdle()
         // Seen from a month in which nothing renews, saving goes to the next renewal and not to 2023.
-        model { it.pinToday(LocalDate.of(2027, 3, 6)) }; ui.waitForIdle()
+        model { it.pinToday(LocalDate.of(2027, 4, 2)) }; ui.waitForIdle()
         ui.onNodeWithText("Save changes").performScrollTo().performClick()
-        await(hasText("March"))
-        assertTrue(ui.onAllNodes(hasText("2023")).fetchSemanticsNodes().isEmpty())
+        await(hasText("2028"))
     }
 
     @Test fun `a double tap opens one sheet`() {

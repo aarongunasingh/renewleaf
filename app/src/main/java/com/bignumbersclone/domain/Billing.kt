@@ -56,11 +56,15 @@ fun Subscription.nextRenewal(onOrAfter: LocalDate): LocalDate =
 private const val EARLY_DAYS = 3L
 private const val LATE_DAYS = 6L
 
-/** Matches the bank's wording ("NETFLIX.COM 8662") to a tracked name. Prices rise and banks post late, so both get some room. */
+/**
+ * Matches the bank's wording ("NETFLIX.COM 8662") to a tracked name. Prices rise and banks post late, so both get some
+ * room. A name that only half matches gets less, or shopping at Amazon would pay for Amazon Prime.
+ */
 private fun Subscription.matches(t: Transaction, date: LocalDate): Boolean =
     ChronoUnit.DAYS.between(date, t.date) in -EARLY_DAYS..(if (cadence == Cadence.WEEKLY) EARLY_DAYS else LATE_DAYS) &&
         t.amountCents in amountCents / 2..amountCents * 2 &&
-        sameMerchant(name, t.merchant)
+        sameMerchant(name, t.merchant) &&
+        (abs(t.amountCents - amountCents) * 4 <= amountCents || merchantKey(name) == merchantKey(t.merchant))
 
 /** Pairs every renewal in the window with at most one transaction. */
 fun charges(

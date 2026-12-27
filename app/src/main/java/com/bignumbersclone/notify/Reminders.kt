@@ -55,12 +55,15 @@ object Reminders {
         return if (now < today) today else today.plusDays(1)
     }
 
-    /** Title and text for renewals on the day after [today], or null when there are none. With the app locked, only how many. */
-    fun message(subscriptions: List<Subscription>, today: LocalDate, symbol: String, locked: Boolean): Pair<String, String>? {
-        val tomorrow = today.plusDays(1)
+    /**
+     * Title and text for renewals on the day after [now], or null when there are none. With the app locked, only how many.
+     * Also null before nine: a phone switched on early, or flown west, gets its reminder from the next run instead of twice.
+     */
+    fun message(subscriptions: List<Subscription>, now: LocalDateTime, symbol: String, locked: Boolean): Pair<String, String>? {
+        val tomorrow = now.toLocalDate().plusDays(1)
         val due = subscriptions.filter { !it.hidden && it.renewals(tomorrow, tomorrow).isNotEmpty() }.sortedByDescending { it.amountCents }
         return when {
-            due.isEmpty() -> null
+            due.isEmpty() || now.hour < 9 -> null
             locked -> (if (due.size == 1) "A subscription renews tomorrow" else "${due.size} subscriptions renew tomorrow") to "Open Big Numbers to see the details."
             due.size == 1 -> "${due[0].name} renews tomorrow" to "${money(due[0].amountCents, symbol)} will be charged."
             else -> "${due.size} subscriptions renew tomorrow" to "${due.joinToString { it.name }}. ${money(due.sumOf { it.amountCents }, symbol)} in total."
@@ -71,7 +74,9 @@ object Reminders {
         if (!allowed(context)) return
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Renewal reminders", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        // The same request as the app icon, so the open app comes forward as it was left and never opens twice.
+        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val open = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE)
         manager.notify(
             1, NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(context.getColor(R.color.ink))
                 .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -85,7 +90,7 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val settings = Prefs(applicationContext).settings.value
         if (settings.reminders) {
-            Reminders.message(AppDatabase.get(applicationContext).dao().subscriptionsNow(), LocalDate.now(), settings.symbol, settings.appLock)
+            Reminders.message(AppDatabase.get(applicationContext).dao().subscriptionsNow(), LocalDateTime.now(), settings.symbol, settings.appLock)
                 ?.let { (title, text) -> Reminders.show(applicationContext, title, text) }
             Reminders.schedule(applicationContext, on = true)
         }

@@ -22,8 +22,9 @@ private val BILLED_AS = mapOf("icloud" to "apple")
 fun merchantKey(name: String): String = name.lowercase()
     .replace(MIDDLEMAN, "").replace("'", "").replace("+", " plus ")
     .split(Regex("[^\\p{L}\\p{N}]+"))
-    // Reference numbers go, but a name with a digit in it ("1Password") stays.
-    .filter { w -> (w.length > 2 || w == "tv") && w !in NOISE && w.count(Char::isDigit) * 3 < w.count(Char::isLetter) }
+    .filter(String::isNotEmpty)
+    // Reference numbers go, but a name that starts with a digit in it ("1Password") stays.
+    .filterIndexed { i, w -> (w.length > 2 || w == "tv") && w !in NOISE && (w.none(Char::isDigit) || i == 0 && w.count(Char::isDigit) * 3 < w.count(Char::isLetter)) }
     .distinct().take(2).joinToString(" ")
     .ifEmpty { name.lowercase().trim() }
 

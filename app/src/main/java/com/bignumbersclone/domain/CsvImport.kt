@@ -116,22 +116,32 @@ private fun parseDate(raw: String, dayFirst: Boolean): LocalDate? {
     }
 }
 
+/** The same day of the month at uneven gaps, such as 12 March, 12 April and 12 December: the sign of days and months swapped. */
+private fun looksSwapped(dates: List<LocalDate?>): Boolean {
+    val days = dates.filterNotNull().distinct().sorted()
+    return days.distinctBy { it.dayOfMonth }.size == 1 && days.zipWithNext { a, b -> ChronoUnit.MONTHS.between(a, b) }.distinct().size > 1
+}
+
 /**
- * 03/04 could be either way round, so the whole column decides: the order that makes more rows real dates, then the
- * one that puts them closer together (an export covers one stretch of days), then the order this phone uses.
+ * 03/04 could be either way round, so the whole column decides: the order that makes more rows real dates, then day
+ * first when written with dots, then the order this phone uses unless that looks wrong.
  */
 private fun parseDates(raw: List<String>): List<LocalDate?> {
-    val byDay = raw.map { parseDate(it, dayFirst = true) }
-    val byMonth = raw.map { parseDate(it, dayFirst = false) }
-    fun span(dates: List<LocalDate?>) = dates.filterNotNull().let { if (it.distinct().size < 3) 0 else ChronoUnit.DAYS.between(it.min(), it.max()) }
-    val order = compareValues(byDay.count { it == null }, byMonth.count { it == null }).takeIf { it != 0 } ?: compareValues(span(byDay), span(byMonth))
-    val phone = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, Locale.getDefault())
-    return if (order < 0 || order == 0 && (raw.any { it.count { c -> c == '.' } == 2 } || phone.indexOf('d') < phone.indexOf('M'))) byDay else byMonth
+    val dots = raw.any { it.count { c -> c == '.' } == 2 }
+    val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, Locale.getDefault())
+    val dayFirst = dots || pattern.indexOf('d') < pattern.indexOf('M')
+    val usual = raw.map { parseDate(it, dayFirst) }
+    val other = raw.map { parseDate(it, !dayFirst) }
+    val worse = compareValues(usual.count { it == null }, other.count { it == null })
+    return if (worse > 0 || worse == 0 && !dots && looksSwapped(usual)) other else usual
 }
 
 private val OUT = setOf("debit", "dr", "db", "d", "check", "withdrawal")
 private val IN = setOf("credit", "cr", "c", "deposit", "dslip")
-private val INCOME = Regex("""\b(salary|wages|payroll|pension|deposit|dividend|refund|reversal|cash ?back|payment received|thank you|interest (paid|earned|payment|credit))\b""", RegexOption.IGNORE_CASE)
+/** Money in, whichever sign the bank gives it. "Directpay" is Discover's word for paying the card. */
+private val REFUND = Regex("""\b(refund|reversal|(?<!purchase.{0,20})cash ?back|payment received|thank you|directpay)\b""", RegexOption.IGNORE_CASE)
+/** Money in when positive. A negative one is a payment out, such as a pension contribution. */
+private val PAY = Regex("""\b(salary|wages|payroll|pension|deposit|dividend|interest (paid|earned|payment|credit))\b""", RegexOption.IGNORE_CASE)
 private val CARD_BILL = Regex("""\b(credit (card|crd)|cardmember|amex|american express|discover|barclaycard|capital one(?! auto)|citi ?card)\b(?!.*purchase).*(pay|pmt|pymt)""", RegexOption.IGNORE_CASE)
 
 /** Turns a bank's CSV export into spending transactions. Money coming in (refunds, salary) is left out. */
@@ -149,14 +159,17 @@ fun importCsv(text: String, accountId: Long?): CsvResult {
     val date = column("transaction date", "date")!!
     val merchant = column("merchant", "description", "payee", "name", "details", "memo")
         ?: throw CsvException("No description column found in this file.")
-    val debit = column("debit", "withdrawal", "money out", "paid out", ok = holdsAmounts)
-    val amount = debit ?: column("amount", "value", ok = holdsAmounts) ?: throw CsvException("No amount column found in this file.")
+    fun named(column: Int, vararg words: String) = words.any { it in header[column] }
+    val debit = column("debit", "withdrawal", "money out", "paid out") { holdsAmounts(it) && !named(it, "credit") }
+    val amount = debit ?: column("amount", "value") { holdsAmounts(it) && (named(it, "debit") || !named(it, "credit", "deposit", "money in", "paid in")) }
+        ?: throw CsvException(if (header.indices.any { named(it, "debit", "withdrawal", "money out", "paid out") }) "No purchases found in this file." else "No amount column found in this file.")
 
     val dates = parseDates(cells(date))
     if (dates.all { it == null }) throw CsvException("The dates in this file couldn't be read.")
     val names = cells(merchant).map { it.replace(Regex("\\s+"), " ").take(80) }
     val columnMark = cells(amount).firstNotNullOfOrNull { cell -> numberIn(cell)?.let(::decimalMark) }
-    val cents = cells(amount).map { parseCents(it, columnMark) }
+    // In a debit column an empty cell means the money came in.
+    val cents = cells(amount).map { if (debit != null && it.isBlank()) 0 else parseCents(it, columnMark) }
 
     // Some banks write Debit or Credit beside the amount, or "Dr" and "Cr" after it.
     val wordColumn = header.indices.firstOrNull { c ->
@@ -165,7 +178,10 @@ fun importCsv(text: String, accountId: Long?): CsvResult {
     }
     val words = wordColumn?.let(::cells) ?: cells(amount).map { cell -> cell.takeLastWhile(Char::isLetter).takeIf { it.length == 2 }.orEmpty() }
     // Otherwise the sign tells, and banks disagree on it. Rows that are clearly income count for more than the majority.
-    val spendingIsNegative = body.indices.sumOf { i -> (cents[i]?.compareTo(0) ?: 0) * (if (INCOME.containsMatchIn(names[i])) 3 else -1) } >= 0
+    val spendingIsNegative = body.indices.sumOf { i ->
+        val sign = cents[i]?.compareTo(0) ?: 0
+        sign * (if (REFUND.containsMatchIn(names[i]) || sign > 0 && PAY.containsMatchIn(names[i])) 3 else -1)
+    } >= 0
 
     val seen = mutableMapOf<String, Int>()
     var moneyIn = 0

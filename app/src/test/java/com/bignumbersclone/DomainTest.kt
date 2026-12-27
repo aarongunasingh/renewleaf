@@ -94,6 +94,8 @@ class BillingTest {
         assertEquals(1099, month(tx("NETFLIX.COM", 1099, "2026-12-04")).amountCents)
         assertNotNull(month(tx("NETFLIX.COM", 799, "2026-12-09")).transaction)
         assertNull("a different purchase", month(tx("NETFLIX.COM", 9900, "2026-12-04")).transaction)
+        val prime = charges(listOf(sub("Amazon Prime", 1499, "2026-12-05")), listOf(tx("AMAZON.COM*2K4TG81A3", 2750, "2026-12-02")), d("2026-12-01"), d("2026-12-31"), d("2026-12-03")).single()
+        assertNull("shopping is not the membership", prime.transaction)
     }
 
     @Test fun `two plans from one biller each get their own transaction`() {
@@ -190,6 +192,8 @@ class MerchantTest {
         val found = findRepeating(t, emptyList(), today).single()
         assertEquals(Cadence.MONTHLY, found.cadence); assertEquals(1899, found.amountCents); assertEquals(d("2026-12-12"), found.lastCharge)
         assertTrue(findRepeating(t, listOf(sub("Hulu", 1799, "2026-10-12")), today).isEmpty())
+        val codes = listOf(tx("DROPBOX*6TQ2HBLKVRWX", 1199, "2026-10-12"), tx("DROPBOX*7GH2K9L4P1QX", 1199, "2026-11-12"), tx("DROPBOX*3M8N5T1V9KQ2", 1199, "2026-12-12"))
+        assertEquals("a new code every month", "Dropbox", findRepeating(codes, emptyList(), today).single().merchant)
     }
 
     @Test fun `a cancelled plan is not suggested`() {
@@ -211,7 +215,9 @@ class CsvTest {
     }
 
     @Test fun `separate debit column and European format`() {
-        assertEquals(listOf(999L), importCsv("Date,Description,Debit,Credit\n2026-12-01,Spotify,9.99,\n2026-12-02,Refund,,5.00\n", null).transactions.map { it.amountCents })
+        with(importCsv("Date,Description,Debit,Credit\n2026-12-01,Spotify,9.99,\n2026-12-02,Refund,,5.00\n", null)) {
+            assertEquals(listOf(999L), transactions.map { it.amountCents }); assertEquals(1, moneyIn); assertEquals(0, unreadable)
+        }
         val eu = importCsv("Date;Payee;Amount\n24.12.2026;Rewe;-1.234,56\n03.12.2026;Bahn;-9,90\n", null).transactions
         assertEquals(listOf(123456L, 990L), eu.map { it.amountCents }); assertEquals(d("2026-12-03"), eu[1].date)
     }
@@ -232,6 +238,18 @@ class CsvTest {
         assertEquals("a card", listOf("Cafe" to 450L), rows("Date,Description,Amount\n2026-12-01,Cafe,4.50\n2026-12-02,PAYMENT THANK YOU,-200\n2026-12-03,Refund,-9.00\n"))
     }
 
+    @Test fun `short files are read the right way round`() {
+        assertEquals("a pension paid into", listOf("TESCO" to 2000L, "AVIVA PENSION" to 15000L), rows("Date,Description,Amount\n2026-12-01,TESCO,-20.00\n2026-12-02,AVIVA PENSION,-150.00\n2026-12-03,J SMITH,40.00\n"))
+        assertEquals("a deposit paid", listOf("SECURITY DEPOSIT FLAT 4" to 50000L), rows("Date,Description,Amount\n2026-12-01,SECURITY DEPOSIT FLAT 4,-500.00\n"))
+        assertEquals("cash back at a till", listOf("PURCHASE WITH CASH BACK" to 6000L), rows("Date,Description,Amount\n2026-12-01,PURCHASE WITH CASH BACK,-60.00\n2026-12-02,J SMITH,40.00\n"))
+        assertEquals("a card payment", listOf("TRADER JOE'S" to 3400L), rows("Date,Description,Amount\n12/24/2026,TRADER JOE'S,34.00\n12/20/2026,DIRECTPAY FULL BALANCE,-250.00\n"))
+    }
+
+    @Test fun `a file of only money in has no purchases`() {
+        val e = assertThrows(CsvException::class.java) { importCsv("Transaction Date,Transaction Type,Transaction Description,Debit Amount,Credit Amount,Balance\n03/12/2026,FPI,J SMITH,,50.00,1050.00\n", null) }
+        assertEquals("No purchases found in this file.", e.message)
+    }
+
     @Test fun `a debit or credit word decides the direction`() {
         val want = listOf("Cafe" to 450L)
         assertEquals(want, rows("Posting Date,Transaction Date,Amount,Credit Debit Indicator,Description\n12/02/2026,12/01/2026,4.50,Debit,Cafe\n12/02/2026,12/01/2026,3000.00,Credit,PAYROLL\n"))
@@ -242,6 +260,9 @@ class CsvTest {
         fun dates(vararg cells: String) = importCsv("Date;Description;Amount\n" + cells.joinToString("") { "$it;x;1.00\n" }, null).transactions.map { it.date.toString() }
         assertEquals("day first, all below 13", listOf("2026-12-03", "2026-12-04", "2026-12-12"), dates("03/12/2026", "04/12/2026", "12/12/2026"))
         assertEquals("month first, all below 13", listOf("2026-12-03", "2026-12-04", "2026-12-12"), dates("12/03/2026", "12/04/2026", "12/12/2026"))
+        assertEquals("the 5th of every month", listOf("2026-10-05", "2026-11-05", "2026-12-05"), dates("10/05/2026", "11/05/2026", "12/05/2026"))
+        assertEquals("two charges every month", listOf("2026-10-05", "2026-10-06", "2026-11-05", "2026-11-06"), dates("10/05/2026", "10/06/2026", "11/05/2026", "11/06/2026"))
+        assertEquals("dots are day first", listOf("2026-10-05", "2026-11-05", "2026-12-05"), dates("05.10.2026", "05.11.2026", "05.12.2026"))
         assertEquals(listOf("2026-12-01", "2026-12-01", "2026-12-01", "2026-12-01", "2026-12-01"), dates("01 Dec 2026", "01-Dec-26", "Dec 1, 2026", "Tue, 1 December 2026", "20261201"))
         assertEquals("with a time", listOf("2026-01-05", "2026-01-15"), dates("1/5/2026 10:30", "1/15/2026 10:30"))
         assertEquals(listOf("2026-12-01"), dates("2026-12-01T10:30:00Z"))

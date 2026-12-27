@@ -123,7 +123,7 @@ the video frame showing the same stage. The times belong to the video.
 
 | Check | Result |
 |---|---|
-| Automated tests, 27 December 2026 | 59 passed, none failed or skipped |
+| Automated tests, 27 December 2026 | 61 passed, none failed or skipped |
 | Android lint | 0 errors, 9 warnings: newer library versions and style notes |
 | By hand on an Android 15 emulator | Adding, editing, deleting and hiding; both animations; a bank file import with a real file picker; a 9:00 reminder; app lock with a PIN; a half-filled form after Android closed the app; upgrade from database version 1 with data; dark mode; animations off; text at 1.5 and 2 times; landscape with buttons at the side |
 | Idle use, release build | No frames drawn while nothing changes |
