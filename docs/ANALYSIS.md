@@ -127,7 +127,7 @@ the video frame showing the same stage. The times belong to the video.
 | Android lint | 0 errors, 9 warnings: newer library versions and style notes |
 | By hand on an Android 15 emulator | Adding, editing, deleting and hiding; both animations; a bank file import with a real file picker; a 9:00 reminder; app lock with a PIN; a half-filled form after Android closed the app; upgrade from database version 1 with data; dark mode; animations off; text at 1.5 and 2 times; landscape with buttons at the side |
 | Idle use, release build | No frames drawn while nothing changes |
-| Start time, release build | 1.5 to 2.7 s from closed on this emulator, which is slow. Not representative of a phone |
+| Start time, release build | 1.5 to 3 s from closed on this emulator, which is slow. Not representative of a phone |
 
 **Not checked:** a real phone; smoothness at 60 frames a second, which this emulator cannot show; TalkBack by ear, since only
 the names and order it reads were tested; fingerprint and face unlock, since only the PIN was.
