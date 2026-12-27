@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bignumbersclone.data.Appearance
+import com.bignumbersclone.notify.Reminders
 import com.bignumbersclone.ui.AppRoot
 import com.bignumbersclone.ui.BigNumbersTheme
 import com.bignumbersclone.ui.GlyphIcon
@@ -51,10 +52,12 @@ class MainActivity : ComponentActivity() {
         val app = application as App
         locked = app.prefs.settings.value.appLock
         if (savedInstanceState == null) debugLaunch(intent, model)
-        // Keeps the splash up until there is something to show, so no blank screen comes between them.
+        Reminders.restore(this, app.prefs.settings.value.reminders)
+        // Keeps the splash up until there is something to show, so no blank screen comes between them. One second at most.
+        val giveUp = System.nanoTime() + 1_000_000_000
         window.decorView.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
-                if (!locked && model.data.value == Data.Loading) return false
+                if (!locked && model.data.value == Data.Loading && System.nanoTime() < giveUp) return false
                 window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
                 return true
             }

@@ -158,7 +158,7 @@ fun Sheet(title: String, onDismiss: () -> Unit, full: Boolean = false, content: 
     ModalBottomSheet(
         onDismissRequest = onDismiss, modifier = Modifier.padding(top = top), sheetState = state, containerColor = p.background, contentColor = p.ink,
         shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp), scrimColor = Color.Black.copy(alpha = if (p.isDark) .5f else .2f),
-        dragHandle = { Box(Modifier.padding(top = 6.dp).size(58.dp, 4.dp).background(p.chevron.copy(alpha = .5f), CircleShape)) },
+        dragHandle = { Box(Modifier.semantics { contentDescription = "Drag handle" }.padding(top = 6.dp).size(58.dp, 4.dp).background(p.chevron.copy(alpha = .5f), CircleShape)) },
         contentWindowInsets = { WindowInsets(0) },
         // Follows the app's own theme, which can differ from the phone's.
         properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = !p.isDark, isAppearanceLightNavigationBars = !p.isDark, securePolicy = if (LocalSecure.current) SecureFlagPolicy.SecureOn else SecureFlagPolicy.SecureOff),

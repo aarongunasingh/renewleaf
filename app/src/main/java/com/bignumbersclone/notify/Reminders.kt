@@ -31,19 +31,22 @@ import java.util.concurrent.TimeUnit
 
 /** One notification a day, at about 9 am, listing what renews tomorrow. */
 object Reminders {
-    private const val WORK = "renewal-reminder"
+    const val WORK = "renewal-reminder"
     private const val CHANNEL = "renewals"
 
     fun allowed(context: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    fun schedule(context: Context, on: Boolean, now: LocalDateTime = LocalDateTime.now()) {
+    /** Settings move to a new phone but scheduled work does not, so a missing job is put back at launch. */
+    fun restore(context: Context, on: Boolean) { if (on) schedule(context, true, policy = ExistingPeriodicWorkPolicy.KEEP) }
+
+    fun schedule(context: Context, on: Boolean, now: LocalDateTime = LocalDateTime.now(), policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         val work = WorkManager.getInstance(context)
         if (!on) { work.cancelUniqueWork(WORK); return }
         val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
             .setInitialDelay(untilNine(now)).build()
-        work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
+        work.enqueueUniquePeriodicWork(WORK, policy, request)
     }
 
     fun untilNine(now: LocalDateTime): Duration {
