@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -74,7 +75,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateStyle
-import java.util.Locale
 import kotlin.math.pow
 
 /** Measured from the straight-on reference; see docs/ANALYSIS.md. */
@@ -241,7 +241,7 @@ private fun Page(
     onStep: (Long) -> Unit, onToday: () -> Unit, onCharges: (List<Charge>) -> Unit,
 ) {
     val p = LocalPalette.current
-    val locale = Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val shape = ContinuousShape(Pad.corner)
     Box(Modifier.fillMaxWidth().height(Pad.height).border(0.6.dp, p.shadow.copy(alpha = if (p.isDark) .5f else .08f), shape).background(p.card, shape)) {
         if (showHeader) {
@@ -310,7 +310,7 @@ private fun Day(date: LocalDate, inMonth: Boolean, isToday: Boolean, charges: Li
     if (charges.isEmpty()) { DayNumber(date, inMonth, isToday, spoken = true); return }
 
     val paid = charges.all { it.paid }
-    val label = charges.joinToString(prefix = date.format(spokenDate) + ": ") {
+    val label = charges.joinToString(prefix = date.format(spokenDate.withLocale(LocalConfiguration.current.locales[0])) + ": ") {
         "${it.subscription.name}, ${money(it.amountCents, currency)}, ${if (it.paid) "paid" else "due"}"
     }
     // While its icon is still in the air the plain date shows.
@@ -343,7 +343,7 @@ private fun Day(date: LocalDate, inMonth: Boolean, isToday: Boolean, charges: Li
 @Composable
 private fun DayNumber(date: LocalDate, inMonth: Boolean, isToday: Boolean, spoken: Boolean) {
     val p = LocalPalette.current
-    val label = date.format(spokenDate) + if (isToday) ", today" else ""
+    val label = date.format(spokenDate.withLocale(LocalConfiguration.current.locales[0])) + if (isToday) ", today" else ""
     Box(
         Modifier.size(32.6.dp).then(if (isToday && inMonth) Modifier.background(p.ink, CircleShape) else Modifier)
             .clearAndSetSemantics { if (spoken && inMonth) contentDescription = label },

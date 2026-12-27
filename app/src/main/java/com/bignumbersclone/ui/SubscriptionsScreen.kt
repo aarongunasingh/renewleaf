@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -65,7 +66,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateStyle
-import java.util.Locale
 
 val BAR_HEIGHT = 44.dp
 
@@ -121,7 +121,7 @@ fun SubscriptionsScreen(
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     // The month takes over the title once its own heading has slid under the bar.
     val passed by remember { derivedStateOf { scroll.value > with(density) { 169.dp.toPx() } } }
-    val monthName = month.month.getDisplayName(DateStyle.FULL_STANDALONE, Locale.getDefault())
+    val monthName = month.month.getDisplayName(DateStyle.FULL_STANDALONE, LocalConfiguration.current.locales[0])
     val background = LocalPalette.current.background
 
     Box(Modifier.fillMaxSize().scrollMarker(scroll)) {

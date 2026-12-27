@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -238,7 +239,7 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier:
     BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = 34.dp).background(p.selected.copy(alpha = .7f), CircleShape).padding(2.dp)) {
         val each = maxWidth / options.size
         val x by animateDpAsState(each * options.indexOf(selected).coerceAtLeast(0), spring(dampingRatio = .82f, stiffness = 500f), label = "segment")
-        Box(Modifier.matchParentSize()) { Box(Modifier.offset(x = x).width(each).fillMaxHeight().background(if (p.isDark) p.chevron.copy(alpha = .45f) else Color.White, CircleShape)) }
+        Box(Modifier.matchParentSize()) { Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.width(each).fillMaxHeight().background(if (p.isDark) p.chevron.copy(alpha = .45f) else Color.White, CircleShape)) }
         Row(Modifier.selectableGroup()) {
             options.forEach { o ->
                 Box(

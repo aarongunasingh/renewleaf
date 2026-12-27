@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bignumbersclone.Data
@@ -66,7 +68,6 @@ import com.bignumbersclone.domain.spendingTotals
 import com.bignumbersclone.notify.Reminders
 import java.time.YearMonth
 import java.time.temporal.WeekFields
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -115,7 +116,7 @@ private fun Main(data: Data.Ready, model: MainViewModel, onAppLock: (Boolean) ->
     val screens = remember { mutableStateListOf<Screen>() }
     val arrivals = remember { Arrivals() }
     var greeted by rememberSaveable { mutableStateOf(false) }
-    val firstDay = remember { WeekFields.of(Locale.getDefault()).firstDayOfWeek }
+    val firstDay = WeekFields.of(LocalConfiguration.current.locales[0]).firstDayOfWeek
     val tick = { view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); Unit }
 
     fun open(s: Screen) { screens.add(s) }
@@ -223,7 +224,7 @@ private fun TabBar(tab: Tab, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
     Box(Modifier.fillMaxSize().padding(bottom = bottom).offset(x = minOf(0.dp, half - 172.dp)), Alignment.BottomCenter) {
         Box(Modifier.size(183.dp, 60.dp).glass(CircleShape, p.glass.copy(alpha = .86f)).padding(4.dp)) {
             val x by animateDpAsState(if (tab == Tab.SPENDING) 0.dp else 84.4.dp, spring(dampingRatio = .78f, stiffness = 420f), label = "tab")
-            Box(Modifier.offset(x = x).size(90.6.dp, 52.dp).background(p.selected.copy(alpha = .8f), CircleShape))
+            Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.size(90.6.dp, 52.dp).background(p.selected.copy(alpha = .8f), CircleShape))
             Row(Modifier.selectableGroup()) {
                 TabItem(Glyphs.Card, 29.dp, "Spending", tab == Tab.SPENDING) { if (tab != Tab.SPENDING) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); onTab(Tab.SPENDING) }
                 TabItem(Glyphs.Calendar, 27.dp, "Subscriptions", tab == Tab.SUBSCRIPTIONS) { if (tab != Tab.SUBSCRIPTIONS) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); onTab(Tab.SUBSCRIPTIONS) }

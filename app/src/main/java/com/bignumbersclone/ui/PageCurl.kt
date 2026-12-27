@@ -114,11 +114,14 @@ fun DrawScope.drawFlatPage(page: GraphicsLayer, t: Float, corner: Float, palette
     // Shadow the lifted page throws on the one beneath, kept inside the pad.
     val pad = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(corner))) }
     val reach = 30.dp.toPx()
+    val cast = palette.shadow.copy(alpha = if (palette.isDark) .5f else .17f)
+    val thin = palette.shadow.copy(alpha = .05f)
+    val crease = palette.shadow.copy(alpha = .10f)
     clipPath(pad) {
         rotate(tilt, pivot) {
             drawRect(
                 Brush.verticalGradient(
-                    listOf(palette.shadow.copy(alpha = if (palette.isDark) .5f else .17f), palette.shadow.copy(alpha = .05f), Color.Transparent),
+                    listOf(cast, thin, Color.Transparent),
                     startY = lower, endY = lower + reach,
                 ), Offset(-w, lower - 1f), Size(3 * w, reach + 1f), alpha = min(1f, t * 12) * min(1f, (1 - t) * 4),
             )
@@ -147,12 +150,11 @@ fun DrawScope.drawFlatPage(page: GraphicsLayer, t: Float, corner: Float, palette
         }
         clipPath(pad) {
             rotate(tilt, pivot) {
-                drawRect(Brush.verticalGradient(listOf(Color.Transparent, palette.shadow.copy(alpha = .10f)), flatTo, lower), Offset(-w, flatTo), Size(3 * w, bend))
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, crease), flatTo, lower), Offset(-w, flatTo), Size(3 * w, bend))
                 drawRect(palette.paper, Offset(-w, lower - 1.3.dp.toPx()), Size(3 * w, 1.3.dp.toPx()))
             }
         }
     }
-
 }
 
 /** The back of the page, rolled into a cylinder that comes slightly closer than the pad. */

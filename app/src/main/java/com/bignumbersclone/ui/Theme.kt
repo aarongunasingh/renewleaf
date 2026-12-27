@@ -1,5 +1,7 @@
 package com.bignumbersclone.ui
 
+import android.app.UiModeManager
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -7,8 +9,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -91,7 +95,10 @@ object Type {
 
 @Composable
 fun BigNumbersTheme(dark: Boolean = isSystemInDarkTheme(), currency: String = "$", content: @Composable () -> Unit) {
-    val palette = if (dark) Dark else Light
+    val context = LocalContext.current
+    // Some of the reference's greys are about 3.7:1. Raising the contrast in the phone's settings swaps them for a darker one.
+    val raised = remember { Build.VERSION.SDK_INT >= 34 && context.getSystemService(UiModeManager::class.java).contrast > 0f }
+    val palette = (if (dark) Dark else Light).run { if (raised) copy(ink3 = ink2, cents = ink2, subtitle = ink2, year = ink2, muted = ink2, chevron = ink2) else this }
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = palette.ink, onPrimary = palette.card, primaryContainer = palette.selected, onPrimaryContainer = palette.ink,
         surface = palette.background, onSurface = palette.ink, onSurfaceVariant = palette.muted, background = palette.background,
