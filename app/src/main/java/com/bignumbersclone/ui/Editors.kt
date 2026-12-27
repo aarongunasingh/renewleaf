@@ -210,7 +210,7 @@ fun ChargeDetail(charge: Charge, today: LocalDate, accounts: List<Account>, onEd
         PrimaryButton("Edit subscription", onClick = onEdit)
         Spacer(Modifier.height(10.dp))
         QuietButton("Hide from calendar", onClick = onHide)
-        Text("You can bring it back from Settings.", Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), style = Type.note, color = p.muted)
+        Text("You can bring it back from Settings.", Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp), style = Type.note, color = p.muted, textAlign = TextAlign.Center)
     }
 }
 

@@ -37,12 +37,13 @@ import com.bignumbersclone.domain.money
 import com.bignumbersclone.domain.wholePart
 import kotlin.math.roundToInt
 
-private const val STAGGER_MS = 33
-private const val ROLL_MS = 170
+private const val STAGGER_MS = 17
+private const val ROLL_MS = 80
 
 /**
  * The oversized total. When [centered], the whole-number digits sit on the centre line and the symbol
- * and cents hang off either side, as in the reference. Changed digits blur-roll from left to right.
+ * and cents hang off either side, as in the reference. When the whole or the cents change, all its digits
+ * blur-roll from left to right, one frame apart, the unchanged ones too.
  */
 @Composable
 fun BigAmount(
@@ -101,14 +102,14 @@ private fun Rolling(text: String, style: TextStyle, color: Color, up: Boolean, f
             // Counting from the decimal point keeps units, tens and hundreds in their own slots.
             key(text.length - i) {
                 AnimatedContent(
-                    char, label = "digit",
+                    char to if (char.isDigit()) text else "", label = "digit",
                     transitionSpec = {
                         val delay = firstDelay + i * STAGGER_MS
                         (fadeIn(tween(ROLL_MS, delay)) + slideInVertically(tween(ROLL_MS, delay, FastOutSlowInEasing)) { sign * it * 2 / 5 }) togetherWith
                             (fadeOut(tween(ROLL_MS, delay)) + slideOutVertically(tween(ROLL_MS, delay, FastOutSlowInEasing)) { -sign * it * 2 / 5 }) using
                             SizeTransform(clip = false) { _, _ -> tween(ROLL_MS, delay) }
                     },
-                ) { c ->
+                ) { (c, _) ->
                     val haze by transition.animateDp({ tween(ROLL_MS, firstDelay + i * STAGGER_MS) }, label = "haze") { if (it == EnterExitState.Visible) 0.dp else 7.dp }
                     Text(c.toString(), Modifier.then(if (haze > 0.1.dp) Modifier.blur(haze, BlurredEdgeTreatment.Unbounded) else Modifier.graphicsLayer {}), color = color, style = style, maxLines = 1)
                 }

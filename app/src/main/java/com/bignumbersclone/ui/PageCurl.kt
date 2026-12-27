@@ -56,22 +56,22 @@ class FlipState(initial: YearMonth) {
     private fun settle() { base = target; turning = null }
 }
 
-const val CURL_MS = 930
+const val CURL_MS = 1017
 
 /**
- * Curl shape tracked from the reference, frame by frame (60 fps, 56 frames). Heights are fractions of
+ * Curl shape tracked from the reference, frame by frame (60 fps, 61 frames from the tap). Heights are fractions of
  * the page: [lower] is the edge of the roll nearest the viewer, [band] how tall the roll looks.
  * The timing curve is baked into the numbers, so progress runs linearly.
  */
 internal object Curl {
-    private const val FRAMES = 56f
+    private const val FRAMES = 61f
 
     /** Once the roll has cleared the holes it is behind the rings, so from here on they are drawn over it. */
-    const val RODS_IN_FRONT = 40 / FRAMES
+    const val RODS_IN_FRONT = 45 / FRAMES
 
-    private val lowerKeys = floatArrayOf(0f, 1f, 2f, .86f, 6f, .756f, 10f, .63f, 14f, .496f, 18f, .40f, 22f, .31f, 26f, .227f, 30f, .147f, 34f, .08f, 38f, .042f, 42f, .008f, 46f, 0f, 56f, -.008f)
-    private val bandKeys = floatArrayOf(0f, 0f, 8f, 0f, 14f, .072f, 18f, .125f, 22f, .24f, 26f, .324f, 30f, .377f, 34f, .378f, 38f, .352f, 42f, .273f, 46f, .18f, 50f, .10f, 54f, .025f, 56f, 0f)
-    private val tiltKeys = floatArrayOf(0f, 0f, 2f, 1.6f, 6f, 3.8f, 10f, 4.0f, 14f, 4.4f, 18f, 5.4f, 22f, 5f, 26f, 4.1f, 30f, 3.2f, 34f, 2.1f, 38f, 1.2f, 42f, .7f, 46f, 0f, 56f, 0f)
+    private val lowerKeys = floatArrayOf(0f, 1f, 3f, .985f, 4f, .93f, 5f, .914f, 7f, .86f, 11f, .756f, 15f, .63f, 19f, .496f, 23f, .40f, 27f, .31f, 31f, .227f, 35f, .147f, 39f, .08f, 43f, .042f, 47f, .008f, 51f, 0f, 61f, -.008f)
+    private val bandKeys = floatArrayOf(0f, 0f, 13f, 0f, 19f, .072f, 23f, .125f, 27f, .24f, 31f, .324f, 35f, .377f, 39f, .378f, 43f, .352f, 47f, .273f, 51f, .18f, 55f, .10f, 59f, .025f, 61f, 0f)
+    private val tiltKeys = floatArrayOf(0f, 0f, 3f, .4f, 5f, 1.1f, 7f, 1.6f, 11f, 3.8f, 15f, 4.0f, 19f, 4.4f, 23f, 5.4f, 27f, 5f, 31f, 4.1f, 35f, 3.2f, 39f, 2.1f, 43f, 1.2f, 47f, .7f, 51f, 0f, 61f, 0f)
 
     fun lower(t: Float) = sample(lowerKeys, t)
     fun band(t: Float) = sample(bandKeys, t).coerceAtLeast(0f)
