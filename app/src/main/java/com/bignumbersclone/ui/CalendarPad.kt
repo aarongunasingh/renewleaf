@@ -43,9 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -53,17 +51,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.bignumbersclone.domain.Charge
@@ -169,9 +168,10 @@ fun CalendarPad(
                 // The turning page is recorded, not drawn: the canvas below bends the recording.
                 val recorded = Modifier.clearAndSetSemantics {}.drawWithContent { turningPage.record { this@drawWithContent.drawContent() } }
                 Box(if (turning) recorded else Modifier) {
-                    Page(m, today, firstDay, arrivals, summary(m), showHeader = !turning, onStep = { go(shownMonth.plusMonths(it)) }, onToday = { go(YearMonth.from(today)) }, onCharges = { if (!turning) onCharges(it) })
+                    Page(m, today, firstDay, arrivals, summary(m), onCharges = { if (!turning) onCharges(it) })
                 }
             }
+            Header(flip.base, today, onStep = { go(shownMonth.plusMonths(it)) }, onToday = { go(YearMonth.from(today)) })
             if (flip.turning != null) Canvas(Modifier.fillMaxWidth().height(Pad.height)) { drawFlatPage(turningPage, flip.progress.value, Pad.corner.toPx(), p) }
             Rings(Modifier.fillMaxWidth())
             if (flip.turning != null) Canvas(Modifier.fillMaxWidth().height(Pad.height)) {
@@ -237,32 +237,12 @@ private fun Sheets() {
 
 @Composable
 private fun Page(
-    month: YearMonth, today: LocalDate, firstDay: DayOfWeek, arrivals: Arrivals, summary: MonthSummary, showHeader: Boolean,
-    onStep: (Long) -> Unit, onToday: () -> Unit, onCharges: (List<Charge>) -> Unit,
+    month: YearMonth, today: LocalDate, firstDay: DayOfWeek, arrivals: Arrivals, summary: MonthSummary, onCharges: (List<Charge>) -> Unit,
 ) {
     val p = LocalPalette.current
     val locale = LocalConfiguration.current.locales[0]
     val shape = ContinuousShape(Pad.corner)
     Box(Modifier.fillMaxWidth().height(Pad.height).border(0.6.dp, p.shadow.copy(alpha = if (p.isDark) .5f else .08f), shape).background(p.card, shape)) {
-        if (showHeader) {
-            Row(
-                Modifier.fillMaxWidth().offset(y = Pad.headerCenter - 22.dp).height(44.dp).padding(start = 20.dp, end = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.weight(1f).shrinkToFit().semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(6.5.dp)) {
-                    Text(month.month.getDisplayName(DateStyle.FULL_STANDALONE, locale), style = Type.month, color = p.ink, maxLines = 1)
-                    Text(month.year.toString(), style = Type.year, color = p.year, maxLines = 1)
-                }
-                if (month != YearMonth.from(today)) {
-                    Box(
-                        Modifier.pressable("Go to today", onClick = onToday).background(p.background, CircleShape).padding(horizontal = 10.dp).height(26.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Today", style = Type.chip.copy(fontSize = Type.weekday.fontSize * 1.12f), color = p.ink) }
-                }
-                Chevron(Glyphs.Back, "Previous month") { onStep(-1) }
-                Chevron(Glyphs.Forward, "Next month") { onStep(1) }
-            }
-        }
         val days = remember(month, firstDay) { calendarDays(month, firstDay) }
         Row(Modifier.fillMaxWidth().offset(y = Pad.weekdayCenter - 9.dp).height(18.dp).padding(horizontal = Pad.gridInset)) {
             days.take(7).forEach {
@@ -286,12 +266,26 @@ private fun Page(
     }
 }
 
-/** Scales a line down when a narrow phone or large text leaves too little room, so the year is never cut short. */
-private fun Modifier.shrinkToFit() = layout { line, limits ->
-    val placed = line.measure(Constraints(maxHeight = limits.maxHeight))
-    val fit = (limits.maxWidth / placed.width.toFloat()).coerceAtMost(1f)
-    layout(limits.maxWidth, placed.height) {
-        placed.placeWithLayer(0, 0) { scaleX = fit; scaleY = fit; transformOrigin = TransformOrigin(0f, .5f) }
+/** Month name and arrows. Drawn once over whichever page is showing, so TalkBack keeps its place on an arrow as pages turn. */
+@Composable
+private fun Header(month: YearMonth, today: LocalDate, onStep: (Long) -> Unit, onToday: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().offset(y = Pad.headerCenter - 22.dp).height(44.dp).padding(start = 20.dp, end = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f).shrinkToFit().semantics(mergeDescendants = true) { heading(); liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.5.dp)) {
+            Text(month.month.getDisplayName(DateStyle.FULL_STANDALONE, LocalConfiguration.current.locales[0]), style = Type.month, color = p.ink, maxLines = 1)
+            Text(month.year.toString(), style = Type.year, color = p.year, maxLines = 1)
+        }
+        if (month != YearMonth.from(today)) {
+            Box(
+                Modifier.pressable("Go to today", onClick = onToday).background(p.background, CircleShape).padding(horizontal = 10.dp).height(26.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Today", style = Type.chip.copy(fontSize = Type.weekday.fontSize * 1.12f), color = p.ink) }
+        }
+        Chevron(Glyphs.Back, "Previous month") { onStep(-1) }
+        Chevron(Glyphs.Forward, "Next month") { onStep(1) }
     }
 }
 
@@ -310,7 +304,7 @@ private fun Day(date: LocalDate, inMonth: Boolean, isToday: Boolean, charges: Li
     if (charges.isEmpty()) { DayNumber(date, inMonth, isToday, spoken = true); return }
 
     val paid = charges.all { it.paid }
-    val label = charges.joinToString(prefix = date.format(spokenDate.withLocale(LocalConfiguration.current.locales[0])) + ": ") {
+    val label = charges.joinToString(prefix = date.format(spokenDate.withLocale(LocalConfiguration.current.locales[0])) + if (isToday) ", today: " else ": ") {
         "${it.subscription.name}, ${money(it.amountCents, currency)}, ${if (it.paid) "paid" else "due"}"
     }
     // While its icon is still in the air the plain date shows.

@@ -13,9 +13,19 @@ fun wholePart(cents: Long): String = String.format(Locale.US, "%,d", cents / 100
 fun centsPart(cents: Long): String = String.format(Locale.US, "%02d", cents % 100)
 fun money(cents: Long, symbol: String): String = "$symbol${wholePart(cents)}.${centsPart(cents)}"
 
-/** Typed amounts: "12", "12.5", "12,50". Null when empty, zero, negative, too precise or absurdly large. */
+private val PLAIN = Regex("""\d+([.,]\d{0,2})?|[.,]\d{1,2}""")
+private val GROUPED = Regex("""\d{1,3}(,\d{2,3})*,\d{3}(\.\d{1,2})?|\d{1,3}(\.\d{3})+,\d{1,2}""")
+
+/** Typed amounts: "12", "12.5", "12,50", "1,200", "1.234,56". Null when empty, zero, negative, unclear or absurdly large. */
 fun parseTypedAmount(text: String): Long? {
-    val value = runCatching { BigDecimal(text.trim().replace(',', '.')) }.getOrNull() ?: return null
-    val cents = runCatching { value.movePointRight(2).longValueExact() }.getOrNull() ?: return null
+    val s = text.trim()
+    val mark = s.lastIndexOfAny(charArrayOf('.', ','))
+    val plain = when {
+        PLAIN.matches(s) -> s.replace(',', '.')
+        !GROUPED.matches(s) -> return null
+        s.length - mark > 3 -> s.filter(Char::isDigit)
+        else -> s.take(mark).filter(Char::isDigit) + "." + s.drop(mark + 1)
+    }
+    val cents = runCatching { BigDecimal(plain).movePointRight(2).longValueExact() }.getOrNull() ?: return null
     return cents.takeIf { it in 1..99_999_999 }
 }

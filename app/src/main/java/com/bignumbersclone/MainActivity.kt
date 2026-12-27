@@ -25,11 +25,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.bignumbersclone.data.Appearance
 import com.bignumbersclone.notify.Reminders
 import com.bignumbersclone.ui.AppRoot
@@ -41,6 +45,8 @@ import com.bignumbersclone.ui.LocalPalette
 import com.bignumbersclone.ui.LocalSecure
 import com.bignumbersclone.ui.PrimaryButton
 import com.bignumbersclone.ui.Type
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model: MainViewModel by viewModels()
@@ -53,6 +59,8 @@ class MainActivity : ComponentActivity() {
         locked = app.prefs.settings.value.appLock
         if (savedInstanceState == null) debugLaunch(intent, model)
         Reminders.restore(this, app.prefs.settings.value.reminders)
+        // Midnight, or a new time zone, can pass while the app is on screen.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { model.refreshToday(); delay(60_000) } } }
         // Keeps the splash up until there is something to show, so no blank screen comes between them. One second at most.
         val giveUp = System.nanoTime() + 1_000_000_000
         window.decorView.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
@@ -78,9 +86,11 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(settings.appLock) {
                 if (settings.appLock) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
+            // Holds the open form, tab and month while the lock screen stands in for the app.
+            val kept = rememberSaveableStateHolder()
             BigNumbersTheme(dark, settings.symbol) {
                 CompositionLocalProvider(LocalBrands provides app.brands, LocalSecure provides settings.appLock) {
-                    if (locked) LockScreen { unlock() } else AppRoot(model, onAppLock = ::setAppLock)
+                    if (locked) LockScreen { unlock() } else kept.SaveableStateProvider("app") { AppRoot(model, onAppLock = ::setAppLock) }
                 }
             }
         }
@@ -88,7 +98,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        model.refreshToday()
         if (locked) unlock()
     }
 

@@ -1,5 +1,6 @@
 package com.bignumbersclone
 
+import android.app.Activity
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
@@ -10,14 +11,18 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -25,16 +30,23 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import com.bignumbersclone.data.Account
 import com.bignumbersclone.data.AppDatabase
+import com.bignumbersclone.data.Cadence
 import com.bignumbersclone.data.Subscription
 import com.bignumbersclone.data.Transaction
 import com.bignumbersclone.data.sampleData
 import com.bignumbersclone.notify.Reminders
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,7 +61,6 @@ import org.robolectric.annotation.GraphicsMode
 
 private val app get() = ApplicationProvider.getApplicationContext<App>()
 private val christmasEve: LocalDate = LocalDate.of(2026, 12, 24)
-
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -78,17 +89,60 @@ class StorageTest {
         assertEquals(setOf("in B", "cash"), dao.transactionsNow().map { it.merchant }.toSet())
     }
 
-    @Test fun `importing the same file twice adds nothing the second time`() = runBlocking {
+    @Test fun `a sample account the user has put rows in is kept`() = runBlocking {
+        val dao = app.dao
+        dao.loadSample(sampleData(christmasEve))
+        val used = dao.accounts().first().first()
+        dao.save(Transaction(merchant = "Mine", amountCents = 700, date = christmasEve, accountId = used.id))
+        dao.clear(all = false)
+        assertEquals(listOf(used.copy(sample = false)), dao.accounts().first())
+        assertEquals(used.id, dao.transactionsNow().single().accountId)
+    }
+
+    @Test fun `editing a sample account makes it the user's own`() = runBlocking {
+        val dao = app.dao
+        dao.loadSample(sampleData(christmasEve))
+        val model = MainViewModel(app)
+        model.save(dao.accounts().first().first().copy(name = "My card"))
+        assertEquals("My card", withTimeout(10_000) { dao.accounts().first { all -> all.any { it.name == "My card" } } }.single { !it.sample }.name)
+    }
+
+    @Test fun `importing the same file twice adds nothing, and a deleted row stays deleted`() = runBlocking {
         val file = Uri.parse("content://test/bank.csv")
         val csv = "Date,Description,Amount\n2026-12-01,NETFLIX.COM,-15.49\n2026-12-02,TRADER JOE'S,-42.10\n"
         val model = MainViewModel(app)
-        val said = (1..2).map {
+        suspend fun import(): String {
             shadowOf(app.contentResolver).registerInputStream(file, csv.byteInputStream())
-            model.import(file, null)
-            message(model)
+            model.read(file, null)
+            awaitThat("the file is read") { model.found.value != null }
+            model.import(model.found.value!!); model.found.value = null
+            return message(model)
         }
-        assertEquals(listOf("Added 2 transactions.", "Already imported. Nothing new in this file."), said)
-        assertEquals(2, app.dao.transactionsNow().size)
+        assertEquals("nothing is saved before the user agrees", 0, app.dao.transactionsNow().size)
+        assertEquals("Added 2 transactions.", import())
+        assertEquals("Already imported. Nothing new in this file.", import())
+        app.dao.deleteTransaction(app.dao.transactionsNow().first { it.merchant == "TRADER JOE'S" }.id)
+        assertEquals("Already imported. Nothing new in this file.", import())
+        assertEquals(listOf("NETFLIX.COM"), app.dao.transactionsNow().map { it.merchant })
+    }
+
+    @Test fun `data from the first version of the database is kept`() = runBlocking {
+        val file = app.getDatabasePath("bignumbers.db").apply { parentFile!!.mkdirs() }
+        val schema = JSONObject(File("schemas/com.bignumbersclone.data.AppDatabase/1.json").readText()).getJSONObject("database")
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            val tables = schema.getJSONArray("entities")
+            for (i in 0 until tables.length()) tables.getJSONObject(i).run {
+                db.execSQL(getString("createSql").replace("\${TABLE_NAME}", getString("tableName")))
+                val indices = optJSONArray("indices")
+                for (k in 0 until (indices?.length() ?: 0)) db.execSQL(indices!!.getJSONObject(k).getString("createSql").replace("\${TABLE_NAME}", getString("tableName")))
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
+            db.execSQL("INSERT INTO subscriptions (name, amountCents, cadence, anchor, hidden, sample) VALUES ('Netflix', 1549, 'MONTHLY', ${christmasEve.toEpochDay()}, 0, 0)")
+            db.version = 1
+        }
+        assertEquals(listOf("Netflix" to christmasEve), app.dao.subscriptionsNow().map { it.name to it.anchor })
+        assertEquals(emptyList<String>(), app.dao.deletedImports())
     }
 
     @Test fun `data that cannot be opened is reported, kept, and can be tried again`() {
@@ -96,17 +150,17 @@ class StorageTest {
         val file = app.getDatabasePath("bignumbers.db").apply { parentFile!!.mkdirs() }
         SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 99 }
         val model = MainViewModel(app)
-        awaitData(model) { it == Data.Failed }
+        awaitThat("the failure is reported") { model.data.value == Data.Failed }
         assertEquals(99, SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { it.version })
         SQLiteDatabase.deleteDatabase(file)
         model.retry()
-        awaitData(model) { it is Data.Ready }
+        awaitThat("the data opens") { model.data.value is Data.Ready }
     }
 
-    private fun awaitData(model: MainViewModel, want: (Data) -> Boolean) {
+    private fun awaitThat(what: String, done: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
-        while (!want(model.data.value) && System.nanoTime() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) }
-        assertTrue("was ${model.data.value}", want(model.data.value))
+        while (!done() && System.nanoTime() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) }
+        assertTrue(what, done())
     }
 
     @Test fun `reminders missing after moving phones are scheduled again`() {
@@ -115,6 +169,26 @@ class StorageTest {
         Reminders.restore(app, on = false); assertEquals(0, jobs())
         Reminders.restore(app, on = true); assertEquals(1, jobs())
         Reminders.schedule(app, on = false); assertEquals(0, jobs())
+    }
+
+    @Test fun `every reminder is aimed at nine in the morning`() {
+        assertEquals(LocalDateTime.of(2026, 12, 24, 9, 0), Reminders.nextNine(LocalDateTime.of(2026, 12, 24, 8, 59)))
+        assertEquals(LocalDateTime.of(2026, 12, 25, 9, 0), Reminders.nextNine(LocalDateTime.of(2026, 12, 24, 9, 0)))
+        if (!WorkManager.isInitialized()) WorkManager.initialize(app, Configuration.Builder().build())
+        Reminders.schedule(app, on = true)
+        val job = WorkManager.getInstance(app).getWorkInfosForUniqueWork(Reminders.WORK).get().single { !it.state.isFinished }
+        assertEquals(LocalTime.of(9, 0), Instant.ofEpochMilli(job.nextScheduleTimeMillis).atZone(ZoneId.systemDefault()).toLocalTime())
+        Reminders.schedule(app, on = false)
+    }
+
+    @Test fun `with the app locked a reminder names no service and no price`() {
+        val plans = listOf(Subscription(name = "Netflix", amountCents = 1999, anchor = christmasEve), Subscription(name = "Gym", amountCents = 3999, anchor = christmasEve))
+        val eve = christmasEve.minusDays(1)
+        assertEquals("2 subscriptions renew tomorrow" to "Gym, Netflix. $59.98 in total.", Reminders.message(plans, eve, "$", locked = false))
+        val (title, text) = Reminders.message(plans, eve, "$", locked = true)!!
+        assertEquals("2 subscriptions renew tomorrow", title)
+        for (secret in listOf("Netflix", "Gym", "$")) assertTrue(secret, secret !in title + text)
+        assertEquals(null, Reminders.message(plans, christmasEve, "$", locked = false))
     }
 
     private fun message(model: MainViewModel): String {
@@ -149,10 +223,10 @@ class ScreenTest {
         open("empty", "No subscriptions yet")
         ui.onNodeWithText("Add a subscription").performClick()
         ui.onNodeWithText("Add subscription").performScrollTo().performClick()
-        ui.onNodeWithText("Enter a name.").assertExists()
-        ui.onNodeWithText("Enter a price, like 9.99.").assertExists()
-        ui.onNodeWithContentDescription("Name").performTextInput("Netflix")
-        ui.onNodeWithContentDescription("Price").performTextInput("15.49")
+        ui.onNodeWithText("Name").assert(says("Enter a name."))
+        ui.onNodeWithText("Price").assert(says("Enter a price, like 9.99."))
+        ui.onNodeWithText("Name").performTextInput("Netflix")
+        ui.onNodeWithText("Price").performTextInput("15.49")
         ui.onNodeWithText("Add subscription").performScrollTo().performClick()
         await(hasText("$15.49", substring = true)) // the row in the list; the form shows no currency sign in its text
         val saved = saved().single()
@@ -170,6 +244,91 @@ class ScreenTest {
         ui.onNodeWithContentDescription("$31.98").assertIsDisplayed()
     }
 
+    private fun says(error: String) = SemanticsMatcher.expectValue(SemanticsProperties.Error, error)
+    private fun holds(text: String) = SemanticsMatcher("holds $text") { it.config.getOrNull(SemanticsProperties.EditableText)?.text == text }
+    private fun model(use: (MainViewModel) -> Unit) = scenario!!.onActivity { use(ViewModelProvider(it)[MainViewModel::class.java]) }
+
+    /** The phone's own unlock prompt is held back, so the lock screen stays up. This phone has no PIN, so the Unlock button then opens the app at once. */
+    private fun leaveAndComeBackLocked() {
+        fun prompt(held: Boolean) = scenario!!.onActivity { MainActivity::class.java.getDeclaredField("asking").run { isAccessible = true; setBoolean(it, held) } }
+        model { m -> m.update { it.copy(appLock = true) } }
+        prompt(held = true)
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        await(hasText("Big Numbers is locked"))
+        prompt(held = false)
+    }
+
+    @Test fun `a half-filled form survives the app lock and a restart of the screen`() {
+        open("video", "Remaining this month")
+        ui.onNodeWithContentDescription("Next month").performClick(); await(hasText("Due in January"))
+        ui.onNodeWithContentDescription("Add subscription").performClick()
+        ui.onNodeWithText("Name").performTextInput("Half done")
+        leaveAndComeBackLocked()
+        assertTrue("nothing shows behind the lock", ui.onAllNodes(hasText("Name")).fetchSemanticsNodes().isEmpty())
+        ui.onNodeWithText("Unlock").performClick()
+        await(holds("Half done"))
+        scenario!!.recreate()
+        await(holds("Half done"))
+        ui.onNodeWithContentDescription("Close").performClick()
+        await(hasText("Due in January"))
+    }
+
+    @Test fun `a bank file chosen while the app locks itself is still read`() {
+        open("empty", "No subscriptions yet")
+        ui.onNodeWithContentDescription("Spending").performClick()
+        ui.onNodeWithText("Import from a bank file").performClick()
+        ui.onNodeWithText("Choose a CSV file").performScrollTo().performClick(); ui.waitForIdle()
+        val file = Uri.parse("content://test/bank.csv")
+        lateinit var picker: Intent
+        scenario!!.onActivity { a ->
+            shadowOf(a.contentResolver).registerInputStream(file, "Date,Description,Amount\n2026-12-20,Cafe,-4.50\n2026-12-21,Salary,3000\n".byteInputStream())
+            picker = shadowOf(a).nextStartedActivityForResult.intent
+        }
+        leaveAndComeBackLocked()
+        scenario!!.onActivity { shadowOf(it).receiveResult(picker, Activity.RESULT_OK, Intent().setData(file)) }
+        ui.onNodeWithText("Unlock").performClick()
+        await(hasText("Add 1 transaction?"))
+        ui.onNodeWithText("The largest is Cafe at $4.50.", substring = true).assertExists()
+        ui.onNodeWithText("1 row of money coming in is left out.", substring = true).assertExists()
+        ui.onNodeWithText("Add").performClick()
+        await(SemanticsMatcher("Month, $5") { n -> n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { "Month, $4.50" in it } })
+    }
+
+    @Test fun `the calendar moves on with the date, unless another month was chosen`() {
+        open("video", "Remaining this month")
+        model { it.pinToday(LocalDate.of(2027, 1, 2)) }
+        await(hasText("January")); await(hasText("Remaining this month"))
+        ui.onNodeWithContentDescription("Next month").performClick(); await(hasText("Due in February"))
+        model { it.pinToday(LocalDate.of(2027, 2, 2)) }; await(hasText("Remaining this month"))
+        ui.onNodeWithContentDescription("Next month").performClick(); await(hasText("Due in March"))
+        model { it.pinToday(LocalDate.of(2027, 2, 3)) }; ui.waitForIdle()
+        await(hasText("Due in March"))
+    }
+
+    @Test fun `a plan that began years ago opens on its next renewal`() {
+        open("video", "Remaining this month")
+        model { it.save(Subscription(name = "Domain", amountCents = 1200, cadence = Cadence.YEARLY, anchor = LocalDate.of(2023, 3, 5))) }
+        ui.waitUntil(10_000) { saved().any { it.name == "Domain" } }
+        repeat(3) { ui.onNodeWithContentDescription("Next month").performClick(); ui.waitForIdle() }
+        await(hasText("Due in March")); ui.onNodeWithText("Domain").performScrollTo().performClick()
+        ui.onNodeWithText("Edit subscription").performScrollTo().performClick(); ui.waitForIdle()
+        // Seen from a month in which nothing renews, saving goes to the next renewal and not to 2023.
+        model { it.pinToday(LocalDate.of(2027, 3, 6)) }; ui.waitForIdle()
+        ui.onNodeWithText("Save changes").performScrollTo().performClick()
+        await(hasText("March"))
+        assertTrue(ui.onAllNodes(hasText("2023")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun `a double tap opens one sheet`() {
+        open("video", "Remaining this month")
+        ui.mainClock.autoAdvance = false
+        ui.onNodeWithContentDescription("Add subscription").run { performClick(); performClick() }
+        ui.mainClock.autoAdvance = true
+        await(hasText("First charge"))
+        assertEquals(1, ui.onAllNodes(hasText("First charge")).fetchSemanticsNodes().size)
+    }
+
     @Test fun `quick taps end on the month that was asked for`() {
         open("video", "Remaining this month")
         ui.mainClock.autoAdvance = false
@@ -184,6 +343,21 @@ class ScreenTest {
         checkControls("Subscriptions")
         ui.onNodeWithContentDescription("Spending").performClick(); ui.waitForIdle(); checkControls("Spending")
         ui.onNodeWithContentDescription("Settings").performClick(); ui.waitForIdle(); checkControls("Settings")
+    }
+
+    @Test fun `forms and lists can be used with a screen reader`() {
+        open("video", "Remaining this month")
+        assertTrue("today is named on its date", ui.onAllNodes(hasContentDescription("December 24, today", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        ui.onNodeWithContentDescription("Add subscription").performClick(); ui.waitForIdle(); checkControls("Add Subscription")
+        ui.onNodeWithText("Price").performTextInput("15.49")
+        ui.onNodeWithText("Price").assert(holds("15.49")).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        ui.onNodeWithContentDescription("Close").performClick(); ui.waitForIdle()
+        ui.onNodeWithContentDescription("Spending").performClick(); ui.waitForIdle()
+        ui.onNode(hasContentDescription("Month, ", substring = true)).performClick(); ui.waitForIdle(); checkControls("Monthly Transactions")
+        val row = ui.onAllNodes(hasText("Trader Joe's")).onFirst()
+        row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed")).performClick()
+        ui.waitForIdle(); row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        checkControls("Transaction actions")
     }
 
     /** Asks the screen's own model: the lifecycle library caches the first test's application, so `app` can be a different one. */

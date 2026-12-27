@@ -88,6 +88,22 @@ class BillingTest {
         assertEquals(1, c.count { it.paid })
     }
 
+    @Test fun `a price rise or a late posting still pays the renewal`() {
+        val s = listOf(sub("Netflix", 799, "2026-12-04"))
+        fun month(t: Transaction) = charges(s, listOf(t), d("2026-12-01"), d("2026-12-31"), today).single()
+        assertEquals(1099, month(tx("NETFLIX.COM", 1099, "2026-12-04")).amountCents)
+        assertNotNull(month(tx("NETFLIX.COM", 799, "2026-12-09")).transaction)
+        assertNull("a different purchase", month(tx("NETFLIX.COM", 9900, "2026-12-04")).transaction)
+    }
+
+    @Test fun `two plans from one biller each get their own transaction`() {
+        val apple = listOf(sub("Apple Music", 1099, "2026-12-05", id = 1), sub("Apple TV", 1299, "2026-12-05", id = 2))
+        fun paid(vararg cents: Long) = charges(apple, cents.map { tx("APPLE.COM/BILL", it, "2026-12-05") }, d("2026-12-05"), d("2026-12-05"), d("2026-12-05"))
+            .filter { it.paid }.associate { it.subscription.name to it.amountCents }
+        assertEquals(mapOf("Apple Music" to 1099L, "Apple TV" to 1299L), paid(1299, 1099))
+        assertEquals(mapOf("Apple TV" to 1299L), paid(1299))
+    }
+
     @Test fun `hidden subscriptions leave the calendar and the total`() {
         val s = monthSummary(YearMonth.of(2027, 1), sample.map { if (it.name == "Figma") it.copy(hidden = true) else it }, emptyList(), today)
         assertEquals(5896, s.totalCents)
@@ -152,6 +168,16 @@ class MerchantTest {
         assertTrue(sameMerchant("Netflix", "NETFLIX.COM 866-579-7172 CA"))
         assertTrue(sameMerchant("Spotify", "SPOTIFY P1A2B3C4"))
         assertTrue(sameMerchant("Notion", "NOTION LABS, INC."))
+        assertTrue(sameMerchant("Spotify", "PAYPAL *SPOTIFY"))
+        assertTrue(sameMerchant("YouTube Premium", "GOOGLE *YOUTUBEPREMIUM"))
+        assertTrue(sameMerchant("Google One", "GOOGLE *Google One"))
+        assertTrue(sameMerchant("Disney+", "DISNEYPLUS"))
+        assertTrue(sameMerchant("Disney+", "DISNEY PLUS 888-9057888"))
+        assertTrue(sameMerchant("HBO Max", "HBOMAX.COM"))
+        assertTrue(sameMerchant("iCloud+", "APPLE.COM/BILL 866-712-7753 CA"))
+        assertTrue(sameMerchant("1Password", "1PASSWORD TORONTO"))
+        assertFalse(sameMerchant("Apple TV", "Apple Music"))
+        assertFalse(sameMerchant("iCloud", "Apple Music"))
         assertFalse(sameMerchant("Google One", "Google YouTube"))
         assertFalse(sameMerchant("Apple Music", "Applebees"))
         assertFalse(sameMerchant("X", "Xfinity"))
@@ -175,7 +201,7 @@ class MerchantTest {
 class CsvTest {
     @Test fun `credit card export with positive purchases`() {
         val r = importCsv("Transaction Date,Description,Amount\n12/24/2026,\"TRADER JOE'S, #552\",34.00\n12/23/2026,PAYMENT THANK YOU,-250.00\n", 7)
-        assertEquals(1, r.transactions.size); assertEquals(1, r.skippedRows)
+        assertEquals(1, r.transactions.size); assertEquals(1, r.moneyIn); assertEquals(0, r.unreadable)
         with(r.transactions.single()) { assertEquals(3400, amountCents); assertEquals(d("2026-12-24"), date); assertEquals(7L, accountId); assertEquals("TRADER JOE'S, #552", merchant) }
     }
 
@@ -196,15 +222,66 @@ class CsvTest {
         assertEquals(2, a.toSet().size); assertEquals(a, importCsv(csv, 1).transactions.map { it.importKey })
     }
 
+    private fun rows(csv: String) = importCsv(csv, null).transactions.map { it.merchant to it.amountCents }
+
+    @Test fun `income is never taken for spending`() {
+        assertEquals("tie", listOf("Rent" to 120000L), rows("Date,Description,Amount\n2026-12-01,Rent,-1200\n2026-12-02,Salary,3000\n"))
+        assertEquals("mostly income", listOf("Cafe" to 450L), rows("Date,Description,Amount\n2026-12-01,Cafe,-4.50\n2026-12-02,MOBILE DEPOSIT,200\n2026-12-03,Interest paid,0.12\n"))
+        assertEquals("interest charged on a card", 4, rows("Date,Description,Amount\n" + "2026-12-01,Cafe,4.50\n".repeat(3) + "2026-12-02,INTEREST CHARGE ON PURCHASES,9.00\n").size)
+        assertEquals("Indian banks", listOf("Cafe" to 120000L), rows("Date,Description,Amount\n01-12-2026,Cafe,\"1,200.00 Dr\"\n02-12-2026,Acme,\"3,000.00 Cr\"\n"))
+        assertEquals("a card", listOf("Cafe" to 450L), rows("Date,Description,Amount\n2026-12-01,Cafe,4.50\n2026-12-02,PAYMENT THANK YOU,-200\n2026-12-03,Refund,-9.00\n"))
+    }
+
+    @Test fun `a debit or credit word decides the direction`() {
+        val want = listOf("Cafe" to 450L)
+        assertEquals(want, rows("Posting Date,Transaction Date,Amount,Credit Debit Indicator,Description\n12/02/2026,12/01/2026,4.50,Debit,Cafe\n12/02/2026,12/01/2026,3000.00,Credit,PAYROLL\n"))
+        assertEquals(want, rows("Date,Description,Amount,Transaction Type\n12/14/2026,Cafe,4.50,DEBIT\n12/14/2026,Acme Corp,3000.00,CREDIT\n12/15/2026,Acme Corp,3000.00,CREDIT\n"))
+    }
+
+    @Test fun `dates in the ways banks write them`() {
+        fun dates(vararg cells: String) = importCsv("Date;Description;Amount\n" + cells.joinToString("") { "$it;x;1.00\n" }, null).transactions.map { it.date.toString() }
+        assertEquals("day first, all below 13", listOf("2026-12-03", "2026-12-04", "2026-12-12"), dates("03/12/2026", "04/12/2026", "12/12/2026"))
+        assertEquals("month first, all below 13", listOf("2026-12-03", "2026-12-04", "2026-12-12"), dates("12/03/2026", "12/04/2026", "12/12/2026"))
+        assertEquals(listOf("2026-12-01", "2026-12-01", "2026-12-01", "2026-12-01", "2026-12-01"), dates("01 Dec 2026", "01-Dec-26", "Dec 1, 2026", "Tue, 1 December 2026", "20261201"))
+        assertEquals("with a time", listOf("2026-01-05", "2026-01-15"), dates("1/5/2026 10:30", "1/15/2026 10:30"))
+        assertEquals(listOf("2026-12-01"), dates("2026-12-01T10:30:00Z"))
+    }
+
+    @Test fun `a stray quote mark does not swallow the file`() {
+        assertEquals(listOf("SUBWAY 6\" SUB" to 850L, "Cafe" to 450L), rows("Date,Description,Amount\n12/14/2026,SUBWAY 6\" SUB,8.50\n12/15/2026,Cafe,4.50\n"))
+    }
+
+    @Test fun `long decimals are not thousands`() {
+        assertEquals(listOf("a" to 499L, "b" to 3400L), rows("Date,Description,Amount\n12/14/2026,a,4.99000\n12/15/2026,b,34.0000\n"))
+        assertEquals("one clear value settles the column", listOf("a" to 499L, "b" to 100L), rows("Date,Description,Amount\n12/14/2026,a,4.99\n12/15/2026,b,1.000\n"))
+        assertEquals(-12345600L, parseCents("-1,23,456")); assertEquals(50L, parseCents("0.500")); assertEquals(123450L, parseCents("1'234.50"))
+    }
+
+    @Test fun `paying off a card is listed but not counted twice`() {
+        val t = importCsv("Date,Description,Amount\n12/20/2026,CHASE CREDIT CRD AUTOPAY,-500.00\n12/20/2026,AMEX EPAYMENT,-80.00\n12/20/2026,CHASE MORTGAGE PAYMENT,-900.00\n12/20/2026,Debit card purchase Cafe,-4.50\n", null).transactions
+        assertEquals(listOf(true, true, false, false), t.map { it.hidden })
+    }
+
+    @Test fun `files in other encodings keep their accents`() {
+        assertEquals("Café Müller", decodeText("Café Müller".toByteArray(charset("windows-1252"))))
+        assertEquals("Café Müller", decodeText("Café Müller".toByteArray()))
+        assertEquals("Café Müller", decodeText(byteArrayOf(-1, -2) + "Café Müller".toByteArray(Charsets.UTF_16LE)))
+    }
+
     @Test fun `unusable files explain themselves`() {
         for (bad in listOf("", "hello", "a,b,c\n1,2,3", "Date,Description,Amount\n", "Date,Description,Balance\n2026-01-01,x,1", "Date,Description,Amount\nnope,x,abc"))
             assertThrows(bad, CsvException::class.java) { importCsv(bad, null) }
+        assertThrows(CsvException::class.java) { importCsv("Date,Description,Amount\n2026-12-01,Cafe,1\n2026-12-02,\"Bar,2\n2026-12-03,Pub,3\n", null) }
     }
 
     @Test fun `amounts`() {
         assertEquals(123456L, parseCents("$1,234.56")); assertEquals(-1200L, parseCents("(12.00)")); assertEquals(100000L, parseCents("1,000"))
         assertEquals(1250L, parseCents("12.5")); assertNull(parseCents("n/a"))
+        assertEquals(120000L, parseCents("Rs. 1,200")); assertEquals(50L, parseCents("$.50")); assertEquals(5000L, parseCents("Rs.50")); assertEquals(123456L, parseCents("1 234,56 €"))
         assertEquals(1250L, parseTypedAmount("12,5")); assertNull(parseTypedAmount("0")); assertNull(parseTypedAmount("-3"))
+        for ((typed, want) in mapOf("1,200" to 120000L, "2,500" to 250000L, "1,234.56" to 123456L, "1.234,56" to 123456L, "1200" to 120000L, "12." to 1200L, ".5" to 50L, "999,999.99" to 99999999L))
+            assertEquals(typed, want, parseTypedAmount(typed))
+        for (bad in listOf("1,20,0", "12,3456", "1.2.3", "1,2345", "1000000", ",", ".")) assertNull(bad, parseTypedAmount(bad))
         assertNull(parseTypedAmount("1.234")); assertNull(parseTypedAmount("1e9")); assertNull(parseTypedAmount(""))
         assertEquals("$1,248.05", money(124805, "$"))
     }

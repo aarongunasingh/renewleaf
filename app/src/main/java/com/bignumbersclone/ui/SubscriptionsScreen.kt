@@ -17,16 +17,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,8 +51,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -87,7 +92,8 @@ fun TitleBar(title: String, onAdd: () -> Unit, addLabel: String, modifier: Modif
         Crossfade(title, Modifier.align(Alignment.Center), tween(120), label = "title") {
             Text(it, style = Type.nav, color = LocalPalette.current.title, modifier = Modifier.semantics { heading() }, maxLines = 1)
         }
-        RoundButton(Glyphs.Plus, addLabel, Modifier.align(Alignment.CenterEnd), onClick = onAdd)
+        // Turned on its side, a phone can have its navigation bar or camera on this edge.
+        RoundButton(Glyphs.Plus, addLabel, Modifier.align(Alignment.CenterEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)), onClick = onAdd)
     }
 }
 
@@ -130,7 +136,7 @@ fun SubscriptionsScreen(
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
                     Spacer(Modifier.height(insets.calculateTopPadding() + BAR_HEIGHT))
                     Box(Modifier.fillMaxWidth()) {
-                        BigAmount(shown.totalCents, Modifier.align(Alignment.TopCenter).offset(y = 12.dp).padding(horizontal = 20.dp))
+                        BigAmount(shown.totalCents, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.align(Alignment.TopCenter).offset(y = 12.dp).padding(horizontal = 20.dp))
                         // Heights are minimums, so a large font pushes the calendar down and nothing is cut off.
                         Box(Modifier.fillMaxWidth().padding(top = 93.4.dp, bottom = 27.4.dp).heightIn(min = 21.dp), Alignment.Center) {
                             val caption = when (shown.caption) {

@@ -2,12 +2,44 @@ package com.bignumbersclone.domain
 
 import com.bignumbersclone.data.Transaction
 import java.math.BigDecimal
-import java.time.DateTimeException
+import java.math.RoundingMode
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.time.LocalDate
+import java.time.chrono.IsoChronology
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.abs
 
 class CsvException(message: String) : Exception(message)
 
-data class CsvResult(val transactions: List<Transaction>, val skippedRows: Int)
+data class CsvResult(val transactions: List<Transaction>, val moneyIn: Int, val unreadable: Int) {
+    /** What was understood from the file, so a wrong guess about dates or signs shows before anything is saved. */
+    fun summary(symbol: String): String {
+        val days = DateTimeFormatter.ofPattern("MMM d, yyyy")
+        val counted = transactions.filterNot { it.hidden }.ifEmpty { transactions }
+        val largest = counted.maxBy { it.amountCents }
+        val bills = transactions.count { it.hidden }
+        fun rows(n: Int, one: String, many: String) = if (n == 1) "1 $one" else "$n $many"
+        return listOfNotNull(
+            transactions.minOf { it.date }.format(days) + " to " + transactions.maxOf { it.date }.format(days) + ".",
+            "${money(counted.sumOf { it.amountCents }, symbol)} in total. The largest is ${largest.merchant} at ${money(largest.amountCents, symbol)}.",
+            if (bills > 0) rows(bills, "card payment", "card payments") + " will be hidden, so what you bought with the card isn't counted twice." else null,
+            if (moneyIn > 0) rows(moneyIn, "row of money coming in is", "rows of money coming in are") + " left out." else null,
+            if (unreadable > 0) rows(unreadable, "row", "rows") + " couldn't be read." else null,
+        ).joinToString("\n\n")
+    }
+}
+
+/** Bank files are UTF-8, or UTF-16 with a byte order mark (Excel), or else the old Windows encoding. */
+fun decodeText(bytes: ByteArray): String {
+    val mark = bytes.take(2).map { it.toInt() and 0xFF }
+    if (mark == listOf(0xFF, 0xFE) || mark == listOf(0xFE, 0xFF)) return bytes.toString(Charsets.UTF_16)
+    return try { Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString() } catch (_: CharacterCodingException) { bytes.toString(charset("windows-1252")) }
+}
 
 /** Splits CSV text into rows, honouring quoted fields, doubled quotes and line breaks inside quotes. */
 fun parseCsv(text: String): List<List<String>> {
@@ -25,49 +57,82 @@ fun parseCsv(text: String): List<List<String>> {
         val c = text[i]
         when {
             quoted && c == '"' && text.getOrNull(i + 1) == '"' -> { field.append('"'); i++ }
-            c == '"' -> quoted = !quoted
+            quoted && c == '"' -> quoted = false
             quoted -> field.append(c)
+            // Only a quote that opens a field counts. Anywhere else it is an inch mark.
+            c == '"' && field.isBlank() -> quoted = true
             c == separator -> endField()
             c == '\n' -> endRow()
             c != '\r' && c != '\uFEFF' -> field.append(c)
         }
         i++
     }
+    if (quoted) throw CsvException("This file is damaged or incomplete: a quote mark is never closed.")
     if (field.isNotEmpty() || row.isNotEmpty()) endRow()
     return rows
 }
 
-/** Reads "$1,234.56", "(12.00)", "-12" and "1.234,56" as cents. Null when it is not an amount. */
-fun parseCents(raw: String): Long? {
-    val s = raw.trim()
-    if (s.none(Char::isDigit)) return null
-    val negative = s.startsWith("(") || '-' in s || '−' in s
-    var digits = s.filter { it.isDigit() || it == '.' || it == ',' }
-    val decimal = maxOf(digits.lastIndexOf('.'), digits.lastIndexOf(','))
-    // A final separator followed by one or two digits is the decimal point; anything else groups thousands.
-    digits = if (decimal >= 0 && digits.length - decimal - 1 in 1..2) {
-        digits.take(decimal).filter(Char::isDigit) + "." + digits.drop(decimal + 1)
-    } else digits.filter(Char::isDigit)
-    val cents = runCatching { BigDecimal(digits).movePointRight(2).longValueExact() }.getOrNull() ?: return null
-    return if (negative) -cents else cents
-}
+private val NUMBER = Regex("""(?<!\p{L})[.,]\d+|\d[\d.,]*""")
+private fun numberIn(raw: String): String? = NUMBER.find(raw.filterNot { it.isWhitespace() || it == '\'' || it == '’' })?.value?.trimEnd('.', ',')
 
-private fun parseDates(raw: List<String>): List<LocalDate?> {
-    val parts = raw.map { s -> s.take(10).split('/', '-', '.', ' ').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 } }
-    // 03/04 is ambiguous, so let the whole column decide: a first number above 12 can only be a day.
-    val dayFirst = parts.any { p -> p != null && p[0] in 13..31 }
-    return parts.map { p ->
-        if (p == null) return@map null
-        val (a, b, c) = p
-        try {
-            when {
-                a > 31 -> LocalDate.of(a, b, c)
-                dayFirst -> LocalDate.of(if (c < 100) 2000 + c else c, b, a)
-                else -> LocalDate.of(if (c < 100) 2000 + c else c, a, b)
-            }
-        } catch (_: DateTimeException) { null }
+/** The decimal mark a number gives away, or null for "12" and for "1,234", which could be read either way. */
+private fun decimalMark(number: String): Char? {
+    val marks = number.filterNot(Char::isDigit)
+    val last = marks.lastOrNull() ?: return null
+    return when {
+        marks.toSet().size > 1 -> last
+        marks.length > 1 -> if (last == ',') '.' else ','
+        number.length - number.indexOf(last) != 4 || number.startsWith("0") -> last
+        else -> null
     }
 }
+
+/** Reads "$1,234.56", "(12.00)", "-12" and "1.234,56" as cents. Null when it is not an amount. [columnMark] settles "1.234". */
+fun parseCents(raw: String, columnMark: Char? = null): Long? {
+    val number = numberIn(raw) ?: return null
+    val cut = (decimalMark(number) ?: columnMark)?.let(number::lastIndexOf)?.takeIf { it >= 0 } ?: number.length
+    val plain = number.take(cut).filter(Char::isDigit).ifEmpty { "0" } + "." + number.drop(cut + 1).ifEmpty { "0" }
+    val cents = runCatching { BigDecimal(plain).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact() }.getOrNull() ?: return null
+    return if ('(' in raw || '-' in raw || '−' in raw) -cents else cents
+}
+
+// ponytail: English month names only; add the phone's language when someone needs a file written that way.
+private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+private val DIGITS = Regex("\\d+")
+private val WORDS = Regex("\\p{L}+")
+
+private fun parseDate(raw: String, dayFirst: Boolean): LocalDate? {
+    val s = raw.trim()
+    fun date(year: Int, month: Int, day: Int) = runCatching { LocalDate.of(if (year < 100) 2000 + year else year, month, day) }.getOrNull()
+    if (s.length == 8 && s.all(Char::isDigit)) return date(s.take(4).toInt(), s.substring(4, 6).toInt(), s.drop(6).toInt())
+    val n = DIGITS.findAll(s).mapNotNull { it.value.toIntOrNull() }.toList()
+    val month = WORDS.findAll(s.lowercase()).map { MONTHS.indexOf(it.value.take(3)) + 1 }.firstOrNull { it > 0 }
+    return when {
+        month != null && n.size >= 2 -> if (n[0] > 31) date(n[0], month, n[1]) else date(n[1], month, n[0])
+        n.size < 3 -> null
+        n[0] > 31 -> date(n[0], n[1], n[2])
+        dayFirst -> date(n[2], n[1], n[0])
+        else -> date(n[2], n[0], n[1])
+    }
+}
+
+/**
+ * 03/04 could be either way round, so the whole column decides: the order that makes more rows real dates, then the
+ * one that puts them closer together (an export covers one stretch of days), then the order this phone uses.
+ */
+private fun parseDates(raw: List<String>): List<LocalDate?> {
+    val byDay = raw.map { parseDate(it, dayFirst = true) }
+    val byMonth = raw.map { parseDate(it, dayFirst = false) }
+    fun span(dates: List<LocalDate?>) = dates.filterNotNull().let { if (it.distinct().size < 3) 0 else ChronoUnit.DAYS.between(it.min(), it.max()) }
+    val order = compareValues(byDay.count { it == null }, byMonth.count { it == null }).takeIf { it != 0 } ?: compareValues(span(byDay), span(byMonth))
+    val phone = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, IsoChronology.INSTANCE, Locale.getDefault())
+    return if (order < 0 || order == 0 && (raw.any { it.count { c -> c == '.' } == 2 } || phone.indexOf('d') < phone.indexOf('M'))) byDay else byMonth
+}
+
+private val OUT = setOf("debit", "dr", "db", "d", "check", "withdrawal")
+private val IN = setOf("credit", "cr", "c", "deposit", "dslip")
+private val INCOME = Regex("""\b(salary|wages|payroll|pension|deposit|dividend|refund|reversal|cash ?back|payment received|thank you|interest (paid|earned|payment|credit))\b""", RegexOption.IGNORE_CASE)
+private val CARD_BILL = Regex("""\b(credit (card|crd)|cardmember|amex|american express|discover|barclaycard|capital one(?! auto)|citi ?card)\b(?!.*purchase).*(pay|pmt|pymt)""", RegexOption.IGNORE_CASE)
 
 /** Turns a bank's CSV export into spending transactions. Money coming in (refunds, salary) is left out. */
 fun importCsv(text: String, accountId: Long?): CsvResult {
@@ -75,32 +140,48 @@ fun importCsv(text: String, accountId: Long?): CsvResult {
     val headerIndex = rows.indexOfFirst { r -> r.any { "date" in it.lowercase() } && r.size >= 3 }
     if (headerIndex < 0) throw CsvException("No date column found. Choose a CSV file exported from your bank.")
     val header = rows[headerIndex].map { it.lowercase() }
-    fun column(vararg names: String) = names.firstNotNullOfOrNull { n -> header.indexOfFirst { n in it }.takeIf { it >= 0 } }
+    val body = rows.drop(headerIndex + 1).ifEmpty { throw CsvException("No purchases found in this file.") }
+    fun cells(column: Int) = body.map { it.getOrElse(column) { "" } }
+    fun column(vararg names: String, ok: (Int) -> Boolean = { true }) =
+        names.firstNotNullOfOrNull { n -> header.indices.filter { n in header[it] && ok(it) }.minByOrNull { header[it] != n } }
+    val holdsAmounts = { c: Int -> "date" !in header[c] && "card" !in header[c] && cells(c).any { numberIn(it) != null } }
 
     val date = column("transaction date", "date")!!
     val merchant = column("merchant", "description", "payee", "name", "details", "memo")
         ?: throw CsvException("No description column found in this file.")
-    val debit = column("debit", "withdrawal", "money out", "paid out")
-    val amount = debit ?: column("amount", "value") ?: throw CsvException("No amount column found in this file.")
+    val debit = column("debit", "withdrawal", "money out", "paid out", ok = holdsAmounts)
+    val amount = debit ?: column("amount", "value", ok = holdsAmounts) ?: throw CsvException("No amount column found in this file.")
 
-    val body = rows.drop(headerIndex + 1)
-    val dates = parseDates(body.map { it.getOrElse(date) { "" } })
-    val cents = body.map { parseCents(it.getOrElse(amount) { "" }) }
-    // Banks disagree on the sign of a purchase. The more common sign in the file is the spending.
-    val spendingIsNegative = debit == null && cents.count { it != null && it < 0 } > cents.count { it != null && it > 0 }
+    val dates = parseDates(cells(date))
+    if (dates.all { it == null }) throw CsvException("The dates in this file couldn't be read.")
+    val names = cells(merchant).map { it.replace(Regex("\\s+"), " ").take(80) }
+    val columnMark = cells(amount).firstNotNullOfOrNull { cell -> numberIn(cell)?.let(::decimalMark) }
+    val cents = cells(amount).map { parseCents(it, columnMark) }
+
+    // Some banks write Debit or Credit beside the amount, or "Dr" and "Cr" after it.
+    val wordColumn = header.indices.firstOrNull { c ->
+        val words = cells(c).map(String::lowercase).filter(String::isNotEmpty)
+        words.isNotEmpty() && words.all { it in OUT || it in IN } && ("debit" in header[c] || "credit" in header[c] || words.any { it.startsWith("debit") || it.startsWith("credit") || it == "dr" || it == "cr" })
+    }
+    val words = wordColumn?.let(::cells) ?: cells(amount).map { cell -> cell.takeLastWhile(Char::isLetter).takeIf { it.length == 2 }.orEmpty() }
+    // Otherwise the sign tells, and banks disagree on it. Rows that are clearly income count for more than the majority.
+    val spendingIsNegative = body.indices.sumOf { i -> (cents[i]?.compareTo(0) ?: 0) * (if (INCOME.containsMatchIn(names[i])) 3 else -1) } >= 0
 
     val seen = mutableMapOf<String, Int>()
-    var skipped = 0
+    var moneyIn = 0
+    var unreadable = 0
     val result = body.indices.mapNotNull { i ->
-        val name = body[i].getOrElse(merchant) { "" }.replace(Regex("\\s+"), " ").take(80)
-        val value = cents[i]?.let { if (spendingIsNegative) -it else it }?.let { if (debit != null) kotlin.math.abs(it) else it }
+        val word = words[i].lowercase()
+        val value = cents[i]?.let { if (debit != null || word in OUT) abs(it) else if (word in IN) 0 else if (spendingIsNegative) -it else it }
         val day = dates[i]
-        if (day == null || value == null || value <= 0 || name.isEmpty()) { skipped++; return@mapNotNull null }
+        if (day == null || value == null || names[i].isEmpty()) { unreadable++; return@mapNotNull null }
+        if (value <= 0) { moneyIn++; return@mapNotNull null }
         // Two identical coffees on one day are both real, so number repeats within the file.
-        val base = "$accountId|$day|$name|$value"
+        val base = "$accountId|$day|${names[i]}|$value"
         val n = seen.merge(base, 1, Int::plus)
-        Transaction(merchant = name, amountCents = value, date = day, accountId = accountId, importKey = "$base|$n")
+        // Paying a card bill is not spending again: the purchases are in the card's own file.
+        Transaction(merchant = names[i], amountCents = value, date = day, accountId = accountId, importKey = "$base|$n", hidden = CARD_BILL.containsMatchIn(names[i]))
     }
     if (result.isEmpty()) throw CsvException("No purchases found in this file.")
-    return CsvResult(result, skipped)
+    return CsvResult(result, moneyIn, unreadable)
 }

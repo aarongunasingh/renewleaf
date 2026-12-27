@@ -88,7 +88,7 @@ private fun PeriodBlock(total: PeriodTotal, color: androidx.compose.ui.graphics.
     val change = total.changePercent
     val spoken = buildString {
         append("${total.period.label}, ${money(total.totalCents, currency)}")
-        if (change != null) append(", ${if (change > 0) "up" else if (change < 0) "down" else "no change"} ${abs(change)} percent on the ${total.period.label.lowercase()} before")
+        if (change != null) append(", ${if (change > 0) "up $change percent" else if (change < 0) "down ${-change} percent" else "no change"} on the ${total.period.label.lowercase()} before")
     }
     Column(
         Modifier.fillMaxWidth().pressable(null, scale = .985f, onClick = onClick).clearAndSetSemantics {
@@ -170,13 +170,12 @@ private fun SpendCard(spend: Spend, open: Boolean, modifier: Modifier, onClick: 
     val hidden = spend.transaction?.hidden == true
     val shape = RoundedCornerShape(19.dp)
     val strike = if (hidden) TextDecoration.LineThrough else null
-    Column(
-        modifier.fillMaxWidth().glass(shape, elevated = false)
-            .then(if (onClick != null) Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClickLabel = "Show actions", onClick = onClick) else Modifier),
-    ) {
+    Column(modifier.fillMaxWidth().glass(shape, elevated = false)) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(horizontal = 18.dp, vertical = 12.dp)
-                .semantics(mergeDescendants = true) { if (hidden) stateDescription = "Hidden from totals" },
+            Modifier.fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(remember { MutableInteractionSource() }, null, role = Role.Button, onClickLabel = if (open) "Close actions" else "Show actions", onClick = onClick) else Modifier)
+                .semantics(mergeDescendants = true) { if (onClick != null) stateDescription = if (open) "Expanded" else "Collapsed" }
+                .heightIn(min = 70.dp).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 12.dp), Arrangement.spacedBy(3.dp)) {

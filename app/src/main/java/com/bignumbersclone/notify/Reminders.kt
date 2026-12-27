@@ -23,10 +23,9 @@ import com.bignumbersclone.data.Prefs
 import com.bignumbersclone.data.Subscription
 import com.bignumbersclone.domain.money
 import com.bignumbersclone.domain.renewals
-import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /** One notification a day, at about 9 am, listing what renews tomorrow. */
@@ -36,7 +35,8 @@ object Reminders {
 
     fun allowed(context: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
-            NotificationManagerCompat.from(context).areNotificationsEnabled()
+            NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
 
     /** Settings move to a new phone but scheduled work does not, so a missing job is put back at launch. */
     fun restore(context: Context, on: Boolean) { if (on) schedule(context, true, policy = ExistingPeriodicWorkPolicy.KEEP) }
@@ -44,23 +44,25 @@ object Reminders {
     fun schedule(context: Context, on: Boolean, now: LocalDateTime = LocalDateTime.now(), policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) {
         val work = WorkManager.getInstance(context)
         if (!on) { work.cancelUniqueWork(WORK); return }
+        // Each run aims the next one, so a late run or a new time zone never shifts the following days.
         val request = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
-            .setInitialDelay(untilNine(now)).build()
+            .setNextScheduleTimeOverride(nextNine(now).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()).build()
         work.enqueueUniquePeriodicWork(WORK, policy, request)
     }
 
-    fun untilNine(now: LocalDateTime): Duration {
-        val today = now.toLocalDate().atTime(LocalTime.of(9, 0))
-        return Duration.between(now, if (now < today) today else today.plusDays(1))
+    fun nextNine(now: LocalDateTime): LocalDateTime {
+        val today = now.toLocalDate().atTime(9, 0)
+        return if (now < today) today else today.plusDays(1)
     }
 
-    /** Title and text for renewals on the day after [today], or null when there are none. */
-    fun message(subscriptions: List<Subscription>, today: LocalDate, symbol: String): Pair<String, String>? {
+    /** Title and text for renewals on the day after [today], or null when there are none. With the app locked, only how many. */
+    fun message(subscriptions: List<Subscription>, today: LocalDate, symbol: String, locked: Boolean): Pair<String, String>? {
         val tomorrow = today.plusDays(1)
         val due = subscriptions.filter { !it.hidden && it.renewals(tomorrow, tomorrow).isNotEmpty() }.sortedByDescending { it.amountCents }
-        return when (due.size) {
-            0 -> null
-            1 -> "${due[0].name} renews tomorrow" to "${money(due[0].amountCents, symbol)} will be charged."
+        return when {
+            due.isEmpty() -> null
+            locked -> (if (due.size == 1) "A subscription renews tomorrow" else "${due.size} subscriptions renew tomorrow") to "Open Big Numbers to see the details."
+            due.size == 1 -> "${due[0].name} renews tomorrow" to "${money(due[0].amountCents, symbol)} will be charged."
             else -> "${due.size} subscriptions renew tomorrow" to "${due.joinToString { it.name }}. ${money(due.sumOf { it.amountCents }, symbol)} in total."
         }
     }
@@ -73,7 +75,7 @@ object Reminders {
         manager.notify(
             1, NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notification).setColor(context.getColor(R.color.ink))
                 .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                // Amounts stay off a locked screen.
+                // On the lock screen this shows only if the phone is set to show everything there.
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build(),
         )
     }
@@ -83,8 +85,9 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val settings = Prefs(applicationContext).settings.value
         if (settings.reminders) {
-            Reminders.message(AppDatabase.get(applicationContext).dao().subscriptionsNow(), LocalDate.now(), settings.symbol)
+            Reminders.message(AppDatabase.get(applicationContext).dao().subscriptionsNow(), LocalDate.now(), settings.symbol, settings.appLock)
                 ?.let { (title, text) -> Reminders.show(applicationContext, title, text) }
+            Reminders.schedule(applicationContext, on = true)
         }
         return Result.success()
     }

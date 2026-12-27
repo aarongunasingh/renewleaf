@@ -48,6 +48,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,9 +60,13 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
@@ -74,6 +79,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.SecureFlagPolicy
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** The pale raised surface used by round buttons, chips and the tab bar. */
@@ -156,6 +162,8 @@ fun Sheet(title: String, onDismiss: () -> Unit, full: Boolean = false, content: 
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val close: () -> Unit = { scope.launch { state.hide() }.invokeOnCompletion { onDismiss() } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp
+    // A sheet is a window of its own, closed before the screen under it. This keeps a half-filled form with the screen, through the app lock and restarts.
+    val kept = rememberSaveableStateHolder()
     ModalBottomSheet(
         onDismissRequest = onDismiss, modifier = Modifier.padding(top = top), sheetState = state, containerColor = p.background, contentColor = p.ink,
         shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp), scrimColor = Color.Black.copy(alpha = if (p.isDark) .5f else .2f),
@@ -164,19 +172,19 @@ fun Sheet(title: String, onDismiss: () -> Unit, full: Boolean = false, content: 
         // Follows the app's own theme, which can differ from the phone's.
         properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = !p.isDark, isAppearanceLightNavigationBars = !p.isDark, securePolicy = if (LocalSecure.current) SecureFlagPolicy.SecureOn else SecureFlagPolicy.SecureOff),
     ) {
-        Column(if (full) Modifier.fillMaxHeight() else Modifier) {
+        kept.SaveableStateProvider("sheet") { Column(if (full) Modifier.fillMaxHeight() else Modifier) {
             Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 19.dp), contentAlignment = Alignment.Center) {
                 Text(title, style = Type.sheetTitle, color = p.ink, modifier = Modifier.padding(horizontal = 52.dp).semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 RoundButton(Glyphs.Close, "Close", Modifier.align(Alignment.CenterEnd), glyphSize = 19.dp, color = p.chevron, onClick = close)
             }
             content(close)
-        }
+        } }
     }
 }
 
 @Composable
 fun SheetBody(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 19.dp).padding(top = 8.dp, bottom = 24.dp),
+    modifier.imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 19.dp).padding(top = 8.dp, bottom = 24.dp),
     content = content,
 )
 
@@ -232,6 +240,15 @@ fun ToggleRow(title: String, checked: Boolean, glyph: Glyph? = null, detail: Str
     }
 }
 
+/** Scales a line down when a narrow phone or large text leaves too little room, so it is never cut short. */
+fun Modifier.shrinkToFit(align: Alignment.Horizontal = Alignment.Start) = layout { line, limits ->
+    val placed = line.measure(Constraints(maxHeight = limits.maxHeight))
+    val fit = (limits.maxWidth / placed.width.toFloat()).coerceAtMost(1f)
+    layout(limits.maxWidth, placed.height) {
+        placed.placeWithLayer(align.align((placed.width * fit).roundToInt(), limits.maxWidth, layoutDirection), 0) { scaleX = fit; scaleY = fit; transformOrigin = TransformOrigin(0f, .5f) }
+    }
+}
+
 /** Two or more equal choices with a sliding white thumb. */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier: Modifier = Modifier, onSelect: (T) -> Unit) {
@@ -246,7 +263,7 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier:
                     Modifier.weight(1f).heightIn(min = 30.dp).clip(CircleShape)
                         .selectable(o == selected, role = Role.RadioButton, interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(o) },
                     contentAlignment = Alignment.Center,
-                ) { Text(label(o), style = Type.chip, color = p.title, maxLines = 1) }
+                ) { Text(label(o), Modifier.shrinkToFit(Alignment.CenterHorizontally).padding(horizontal = 4.dp), style = Type.chip, color = p.title, maxLines = 1) }
             }
         }
     }
@@ -258,21 +275,25 @@ fun Field(
     prefix: String? = null, keyboard: KeyboardOptions = KeyboardOptions.Default,
 ) {
     val p = LocalPalette.current
-    Column(modifier.fillMaxWidth().padding(top = 14.dp)) {
-        Text(label, style = Type.label, color = p.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 50.dp).glass(RoundedCornerShape(16.dp), elevated = false)
-                .then(if (problem != null) Modifier.border(BorderStroke(1.2.dp, p.danger), RoundedCornerShape(16.dp)) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (prefix != null) Text(prefix, style = Type.body, color = p.muted, modifier = Modifier.padding(end = 4.dp))
-            BasicTextField(
-                value, onChange, Modifier.weight(1f).semantics { contentDescription = label; if (problem != null) error(problem) },
-                textStyle = Type.body.copy(color = p.ink), singleLine = true, cursorBrush = SolidColor(p.ink), keyboardOptions = keyboard,
-                decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) { if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.faint); inner() } },
-            )
-        }
-        if (problem != null) Text(problem, style = Type.note, color = p.danger, modifier = Modifier.padding(start = 4.dp, top = 5.dp))
-    }
+    // The label sits inside the field, so TalkBack reads it along with what has been typed.
+    BasicTextField(
+        value, onChange, modifier.fillMaxWidth().padding(top = 14.dp).semantics { if (problem != null) error(problem) },
+        textStyle = Type.body.copy(color = p.ink), singleLine = true, cursorBrush = SolidColor(p.ink), keyboardOptions = keyboard,
+        decorationBox = { inner ->
+            Column {
+                Text(label, style = Type.label, color = p.muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 50.dp).glass(RoundedCornerShape(16.dp), elevated = false)
+                        .then(if (problem != null) Modifier.border(BorderStroke(1.2.dp, p.danger), RoundedCornerShape(16.dp)) else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (prefix != null) Text(prefix, style = Type.body, color = p.muted, modifier = Modifier.padding(end = 4.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.faint); inner() }
+                }
+                // Spoken as the field's error, so not again as text.
+                if (problem != null) Text(problem, style = Type.note, color = p.danger, modifier = Modifier.padding(start = 4.dp, top = 5.dp).clearAndSetSemantics {})
+            }
+        },
+    )
 }

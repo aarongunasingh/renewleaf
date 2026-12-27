@@ -11,6 +11,8 @@ import com.bignumbersclone.data.Subscription
 import com.bignumbersclone.data.Transaction
 import com.bignumbersclone.data.sampleData
 import com.bignumbersclone.domain.CsvException
+import com.bignumbersclone.domain.CsvResult
+import com.bignumbersclone.domain.decodeText
 import com.bignumbersclone.domain.importCsv
 import com.bignumbersclone.notify.Reminders
 import java.io.IOException
@@ -77,7 +79,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun save(item: Subscription) = write { dao.save(item.copy(sample = false)) }
     fun save(item: Transaction) = write { dao.save(item.copy(sample = false)) }
-    fun save(item: Account) = write { dao.save(item) }
+    fun save(item: Account) = write { dao.save(item.copy(sample = false)) }
+    fun setIncluded(item: Account, included: Boolean) = write { dao.save(item.copy(included = included)) }
     fun setHidden(item: Transaction, hidden: Boolean) = write { dao.save(item.copy(hidden = hidden)) }
     fun setHidden(item: Subscription, hidden: Boolean) = write { dao.save(item.copy(hidden = hidden)) }
     fun delete(item: Subscription) = write("Couldn't delete. Please try again.") { dao.deleteSubscription(item.id) }
@@ -92,18 +95,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Reminders.schedule(getApplication(), on)
     }
 
-    fun import(uri: Uri, accountId: Long?) = write("Couldn't read that file.") {
-        val message = try {
-            val result = withContext(Dispatchers.IO) { importCsv(readText(uri), accountId) }
-            val added = dao.insertAll(result.transactions).count { it >= 0 }
-            val repeats = result.transactions.size - added
+    /** A bank file that has been read and waits for the user's go-ahead. */
+    val found = MutableStateFlow<CsvResult?>(null)
+
+    fun read(uri: Uri, accountId: Long?) = write("Couldn't read that file.") {
+        try {
+            found.value = withContext(Dispatchers.IO) { importCsv(readText(uri), accountId) }
+        } catch (e: CsvException) { notify(e.message!!) } catch (_: SecurityException) { notify("Couldn't open that file.") }
+    }
+
+    fun import(result: CsvResult) = write {
+        val added = dao.addImported(result.transactions)
+        val repeats = result.transactions.size - added
+        notify(
             when {
                 added == 0 -> "Already imported. Nothing new in this file."
-                repeats > 0 -> "Added $added new, skipped $repeats already here."
+                repeats > 0 -> "Added $added new, skipped $repeats seen before."
                 else -> "Added $added ${if (added == 1) "transaction" else "transactions"}."
-            }
-        } catch (e: CsvException) { e.message!! } catch (_: IOException) { "Couldn't read that file." } catch (_: SecurityException) { "Couldn't open that file." }
-        _messages.send(message)
+            },
+        )
     }
 
     private fun readText(uri: Uri): String {
@@ -122,6 +132,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (text.size() > MAX_CSV_BYTES) throw CsvException(TOO_LARGE)
             }
         }
-        return text.toString("UTF-8")
+        return decodeText(text.toByteArray())
     }
 }

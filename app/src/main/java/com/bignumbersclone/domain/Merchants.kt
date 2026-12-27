@@ -12,12 +12,19 @@ private val NOISE = setOf(
     "purchase", "pos", "debit", "card", "bill", "autopay", "web", "help",
 )
 
+/** Payment firms that put their own name in front of the shop's: "PAYPAL *SPOTIFY", "TST* CAFE". */
+private val MIDDLEMAN = Regex("""^\s*(paypal|pp|sq|sp|tst)\s*\*""")
+
+/** Names a bank only ever shows under the seller's name. */
+private val BILLED_AS = mapOf("icloud" to "apple")
+
 /** "NETFLIX.COM 866-579-7172 CA" and "Netflix" both become "netflix". */
 fun merchantKey(name: String): String = name.lowercase()
-    .replace("'", "")
-    .split(Regex("[^\\p{L}\\p{N}+]+"))
-    .filter { it.length > 2 && it !in NOISE && it.none(Char::isDigit) || it == "one" }
-    .take(2).joinToString(" ")
+    .replace(MIDDLEMAN, "").replace("'", "").replace("+", " plus ")
+    .split(Regex("[^\\p{L}\\p{N}]+"))
+    // Reference numbers go, but a name with a digit in it ("1Password") stays.
+    .filter { w -> (w.length > 2 || w == "tv") && w !in NOISE && w.count(Char::isDigit) * 3 < w.count(Char::isLetter) }
+    .distinct().take(2).joinToString(" ")
     .ifEmpty { name.lowercase().trim() }
 
 /** Statement text like "HULU 877-8244858 CA" becomes "Hulu". A name that already reads well is kept. */
@@ -26,9 +33,11 @@ fun displayName(merchant: String): String =
     else merchantKey(merchant).split(" ").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 
 fun sameMerchant(a: String, b: String): Boolean {
+    fun same(x: String, y: String) = x.replace(" ", "") == y.replace(" ", "") || x.startsWith("$y ") || y.startsWith("$x ")
     val x = merchantKey(a)
     val y = merchantKey(b)
-    return x == y || x.startsWith("$y ") || y.startsWith("$x ")
+    // Google puts its own name first: "GOOGLE *YOUTUBEPREMIUM".
+    return same(x, y) || same(x.removePrefix("google "), y.removePrefix("google ")) || BILLED_AS[x.substringBefore(' ')] == y || BILLED_AS[y.substringBefore(' ')] == x
 }
 
 /** A repeating charge found in the transaction history that is not tracked yet. */

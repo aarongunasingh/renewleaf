@@ -18,6 +18,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
@@ -68,7 +69,7 @@ fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, 
     val p = LocalPalette.current
     AlertDialog(
         onDismiss, containerColor = p.card, shape = RoundedCornerShape(28.dp),
-        title = { Text(title, style = Type.month, color = p.ink) }, text = { Text(text, style = Type.body, color = p.muted) },
+        title = { Text(title, style = Type.month, color = p.ink) }, text = { Text(text, Modifier.verticalScroll(rememberScrollState()), style = Type.body, color = p.muted) },
         confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(action, style = Type.button, color = if (destructive) p.danger else p.ink) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel", style = Type.button, color = p.ink) } },
     )
@@ -108,7 +109,7 @@ private fun DateField(label: String, date: LocalDate, latest: LocalDate? = null,
                 }) { Text("Done", style = Type.button, color = p.ink) }
             },
             dismissButton = { TextButton({ picking = false }) { Text("Cancel", style = Type.button, color = p.ink) } },
-        ) { DatePicker(state, colors = DatePickerDefaults.colors(containerColor = p.card)) }
+        ) { DatePicker(state, Modifier.verticalScroll(rememberScrollState()), colors = DatePickerDefaults.colors(containerColor = p.card)) }
     }
 }
 
@@ -212,6 +213,9 @@ fun ChargeDetail(charge: Charge, today: LocalDate, accounts: List<Account>, onEd
     }
 }
 
+/** The account new rows go to unless another is picked. Never a sample one: those are there to be removed. */
+private fun List<Account>.usual(): Long? = firstOrNull { !it.sample }?.id
+
 @Composable
 private fun AccountPicker(accounts: List<Account>, selected: Long?, onSelect: (Long?) -> Unit) {
     val p = LocalPalette.current
@@ -234,7 +238,7 @@ fun TransactionEditor(existing: Transaction?, today: LocalDate, accounts: List<A
     var merchant by rememberSaveable { mutableStateOf(existing?.merchant.orEmpty()) }
     var price by rememberSaveable { mutableStateOf(typed(existing?.amountCents)) }
     var day by rememberSaveable { mutableLongStateOf((existing?.date ?: today).toEpochDay()) }
-    var account by rememberSaveable { mutableStateOf(if (existing != null) existing.accountId else accounts.firstOrNull()?.id) }
+    var account by rememberSaveable { mutableStateOf(if (existing != null) existing.accountId else accounts.usual()) }
     var tried by rememberSaveable { mutableStateOf(false) }
     val cents = parseTypedAmount(price)
     SheetBody {
@@ -259,7 +263,7 @@ fun TransactionEditor(existing: Transaction?, today: LocalDate, accounts: List<A
 @Composable
 fun ImportOptions(accounts: List<Account>, onChoose: (Long?) -> Unit) {
     val p = LocalPalette.current
-    var account by rememberSaveable { mutableStateOf(accounts.firstOrNull()?.id) }
+    var account by rememberSaveable { mutableStateOf(accounts.usual()) }
     SheetBody {
         Text(
             "Download your transactions as a CSV file from your bank's website, then choose it here. The file is read on this phone and is not uploaded anywhere. Importing the same file twice won't add duplicates.",

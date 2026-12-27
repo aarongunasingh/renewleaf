@@ -1,6 +1,7 @@
 package com.bignumbersclone.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
@@ -34,11 +35,24 @@ interface AppDao {
 
     /** Rows whose importKey already exists are skipped and come back as -1. */
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAll(items: List<Transaction>): List<Long>
+    @Query("SELECT importKey FROM deleted_imports") suspend fun deletedImports(): List<String>
+
+    /** Adds the rows of a bank file that are not here yet and were not deleted by hand. Returns how many were added. */
+    @RoomTransaction suspend fun addImported(items: List<Transaction>): Int {
+        val gone = deletedImports().toSet()
+        return insertAll(items.filter { it.importKey !in gone }).count { it >= 0 }
+    }
 
     @Query("DELETE FROM subscriptions WHERE id = :id") suspend fun deleteSubscription(id: Long)
-    @Query("DELETE FROM transactions WHERE id = :id") suspend fun deleteTransaction(id: Long)
+    @Query("DELETE FROM transactions WHERE id = :id") suspend fun deleteTransactionRow(id: Long)
+    @Query("INSERT OR IGNORE INTO deleted_imports SELECT importKey FROM transactions WHERE id = :id AND importKey IS NOT NULL") suspend fun rememberDeleted(id: Long)
     @Query("DELETE FROM accounts WHERE id = :id") suspend fun deleteAccountRow(id: Long)
     @Query("DELETE FROM transactions WHERE accountId = :id") suspend fun deleteTransactionsOf(id: Long)
+
+    @RoomTransaction suspend fun deleteTransaction(id: Long) {
+        rememberDeleted(id)
+        deleteTransactionRow(id)
+    }
 
     @RoomTransaction suspend fun deleteAccount(id: Long) {
         deleteTransactionsOf(id)
@@ -49,8 +63,12 @@ interface AppDao {
     @Query("DELETE FROM accounts WHERE sample OR :all") suspend fun clearAccounts(all: Boolean)
     @Query("DELETE FROM transactions WHERE sample OR :all") suspend fun clearTransactions(all: Boolean)
 
-    /** Removes the sample rows, or everything when [all] is true. */
+    @Query("DELETE FROM deleted_imports") suspend fun forgetDeleted()
+    @Query("UPDATE accounts SET sample = 0 WHERE id IN (SELECT accountId FROM transactions WHERE NOT sample)") suspend fun keepUsedAccounts()
+
+    /** Removes the sample rows, or everything when [all] is true. A sample account holding the user's own rows becomes theirs. */
     @RoomTransaction suspend fun clear(all: Boolean) {
+        if (all) forgetDeleted() else keepUsedAccounts()
         clearSubscriptions(all)
         clearTransactions(all)
         clearAccounts(all)
@@ -64,7 +82,8 @@ interface AppDao {
     }
 }
 
-@Database(entities = [Subscription::class, Account::class, Transaction::class], version = 1, exportSchema = true)
+/** Version 2 added deleted_imports. */
+@Database(entities = [Subscription::class, Account::class, Transaction::class, DeletedImport::class], version = 2, autoMigrations = [AutoMigration(1, 2)], exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): AppDao

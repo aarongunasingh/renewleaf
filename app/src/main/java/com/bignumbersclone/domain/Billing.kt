@@ -53,10 +53,13 @@ fun Subscription.renewals(from: LocalDate, to: LocalDate): List<LocalDate> {
 fun Subscription.nextRenewal(onOrAfter: LocalDate): LocalDate =
     renewals(onOrAfter, maxOf(anchor, onOrAfter).plusYears(1).plusDays(1)).first()
 
-/** Matches the bank's wording ("NETFLIX.COM 8662") to a tracked name, close in price and date. */
+private const val EARLY_DAYS = 3L
+private const val LATE_DAYS = 6L
+
+/** Matches the bank's wording ("NETFLIX.COM 8662") to a tracked name. Prices rise and banks post late, so both get some room. */
 private fun Subscription.matches(t: Transaction, date: LocalDate): Boolean =
-    abs(ChronoUnit.DAYS.between(date, t.date)) <= 3 &&
-        abs(t.amountCents - amountCents) * 4 <= amountCents &&
+    ChronoUnit.DAYS.between(date, t.date) in -EARLY_DAYS..(if (cadence == Cadence.WEEKLY) EARLY_DAYS else LATE_DAYS) &&
+        t.amountCents in amountCents / 2..amountCents * 2 &&
         sameMerchant(name, t.merchant)
 
 /** Pairs every renewal in the window with at most one transaction. */
@@ -64,15 +67,20 @@ fun charges(
     subscriptions: List<Subscription>, transactions: List<Transaction>,
     from: LocalDate, to: LocalDate, today: LocalDate,
 ): List<Charge> {
-    val pool = transactions.filter { it.date >= from.minusDays(3) && it.date <= to.plusDays(3) }.toMutableList()
-    return subscriptions.filterNot { it.hidden }
+    val pool = transactions.filter { it.date in from.minusDays(EARLY_DAYS)..to.plusDays(LATE_DAYS) }
+    val due = subscriptions.filterNot { it.hidden }
         .flatMap { sub -> sub.renewals(from, to).map { sub to it } }
         .sortedBy { it.second }
-        .map { (sub, date) ->
-            val match = pool.filter { sub.matches(it, date) }.minByOrNull { abs(ChronoUnit.DAYS.between(date, it.date)) }
-            match?.let(pool::remove)
-            Charge(sub, date, match, paid = match != null || date < today)
-        }
+    // The closest prices pair up first, so two plans from one biller each get their own transaction.
+    val matched = mutableMapOf<Int, Int>()
+    val used = mutableSetOf<Int>()
+    due.flatMapIndexed { i, (sub, date) -> pool.indices.filter { sub.matches(pool[it], date) }.map { i to it } }
+        .sortedWith(compareBy({ (i, t) -> abs(pool[t].amountCents - due[i].first.amountCents) }, { (i, t) -> abs(ChronoUnit.DAYS.between(due[i].second, pool[t].date)) }))
+        .forEach { (i, t) -> if (i !in matched && used.add(t)) matched[i] = t }
+    return due.mapIndexed { i, (sub, date) ->
+        val match = matched[i]?.let(pool::get)
+        Charge(sub, date, match, paid = match != null || date < today)
+    }
 }
 
 fun monthSummary(

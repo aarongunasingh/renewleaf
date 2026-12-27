@@ -53,3 +53,7 @@ data class Transaction(
     val importKey: String? = null,
     val sample: Boolean = false,
 )
+
+/** A bank row the user deleted, remembered so the next import of the same dates does not bring it back. */
+@Entity(tableName = "deleted_imports")
+data class DeletedImport(@PrimaryKey val importKey: String)

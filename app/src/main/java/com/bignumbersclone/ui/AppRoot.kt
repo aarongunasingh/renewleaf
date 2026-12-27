@@ -36,8 +36,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -52,20 +55,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bignumbersclone.Data
 import com.bignumbersclone.MainViewModel
-import com.bignumbersclone.data.Account
-import com.bignumbersclone.data.Subscription
 import com.bignumbersclone.data.Transaction
-import com.bignumbersclone.domain.Charge
 import com.bignumbersclone.domain.Period
 import com.bignumbersclone.domain.SpendingRules
 import com.bignumbersclone.domain.charges
 import com.bignumbersclone.domain.findRepeating
+import com.bignumbersclone.domain.monthSummary
+import com.bignumbersclone.domain.nextRenewal
 import com.bignumbersclone.domain.renewals
 import com.bignumbersclone.domain.spendingTotals
 import com.bignumbersclone.notify.Reminders
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.WeekFields
 import kotlinx.coroutines.delay
@@ -73,18 +77,28 @@ import kotlinx.coroutines.launch
 
 private enum class Tab { SPENDING, SUBSCRIPTIONS }
 
-/** Sheets are kept as a stack so an editor can open over the list it came from. */
-private sealed interface Screen {
-    data class EditSubscription(val item: Subscription?) : Screen
-    data class ChargeInfo(val charge: Charge) : Screen
-    data class DayInfo(val charges: List<Charge>) : Screen
-    data class Transactions(val period: Period) : Screen
-    data class EditTransaction(val item: Transaction?) : Screen
-    data class EditAccount(val item: Account?) : Screen
-    data object Import : Screen
-    data object Settings : Screen
-    data object Hidden : Screen
-    data object Licenses : Screen
+private enum class Kind { EDIT_SUBSCRIPTION, CHARGE, DAY, TRANSACTIONS, EDIT_TRANSACTION, EDIT_ACCOUNT, IMPORT, SETTINGS, HIDDEN, LICENSES }
+
+/**
+ * An open sheet. It names what it shows by [id] (a row, or a [Period]) and [day], and looks it up each time it is drawn,
+ * so it is never out of date and can be restored after Android has closed the app.
+ */
+private data class Screen(val kind: Kind, val id: Long? = null, val day: Long? = null) {
+    /** The same text every time the app runs. Saved forms are found again by it. */
+    val key get() = "${kind.name},${id ?: ""},${day ?: ""}"
+}
+
+private val screenSaver = listSaver<SnapshotStateList<Screen>, String>(
+    save = { open -> open.map { it.key } },
+    restore = { saved -> saved.map { it.split(',') }.map { (kind, id, day) -> Screen(Kind.valueOf(kind), id.toLongOrNull(), day.toLongOrNull()) }.toMutableStateList() },
+)
+
+/** The current [value], or the last one while the sheet of something just deleted or hidden slides away. */
+@Composable
+private fun <T : Any> latest(value: T?): T? {
+    val last = remember { mutableStateOf(value) }
+    if (value != null) last.value = value
+    return value ?: last.value
 }
 
 @Composable
@@ -113,14 +127,22 @@ private fun Main(data: Data.Ready, model: MainViewModel, onAppLock: (Boolean) ->
     var tab by rememberSaveable { mutableStateOf(Tab.SUBSCRIPTIONS) }
     var monthText by rememberSaveable { mutableStateOf(YearMonth.from(data.today).toString()) }
     val month = YearMonth.parse(monthText)
-    val screens = remember { mutableStateListOf<Screen>() }
+    val screens = rememberSaveable(saver = screenSaver) { mutableStateListOf() }
     val arrivals = remember { Arrivals() }
     var greeted by rememberSaveable { mutableStateOf(false) }
     val firstDay = WeekFields.of(LocalConfiguration.current.locales[0]).firstDayOfWeek
     val tick = { view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); Unit }
 
-    fun open(s: Screen) { screens.add(s) }
-    fun closeTop() { screens.removeLastOrNull() }
+    // A quick double tap asks for the same sheet twice.
+    fun open(kind: Kind, id: Long? = null, day: Long? = null) { Screen(kind, id, day).let { if (it !in screens) screens.add(it) } }
+
+    /** Someone looking at the current month still is after the 1st, or after days away from the app. */
+    var current by rememberSaveable { mutableStateOf(monthText) }
+    LaunchedEffect(data.today) {
+        val now = YearMonth.from(data.today).toString()
+        if (monthText == current) monthText = now
+        current = now
+    }
 
     /** Icons land on every date in the month: once per launch, and again when sample data is added. */
     LaunchedEffect(data.subscriptions.isEmpty()) {
@@ -132,62 +154,78 @@ private fun Main(data: Data.Ready, model: MainViewModel, onAppLock: (Boolean) ->
     }
 
     var importInto by rememberSaveable { mutableStateOf<Long?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.import(uri, importInto) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.read(uri, importInto) }
     var explain by rememberSaveable { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) model.setReminders(true) else explain = true }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted && Reminders.allowed(context)) model.setReminders(true) else explain = true }
+    // Notifications can be blocked in the phone's settings at any time, and the switch must not claim otherwise.
+    var allowed by remember { mutableStateOf(Reminders.allowed(context)) }
+    LifecycleResumeEffect(Unit) { allowed = Reminders.allowed(context); onPauseOrDispose {} }
+    val found by model.found.collectAsStateWithLifecycle()
+    val rules = SpendingRules(settings.weeklyRolling, settings.monthlyRolling, firstDay)
 
     Crossfade(tab, animationSpec = tween(180), label = "tab") { t ->
         when (t) {
             Tab.SUBSCRIPTIONS -> SubscriptionsScreen(
                 data, month, settings.sortByPrice, firstDay, arrivals, onMonth = { monthText = it.toString() },
                 onSort = { v -> model.update { it.copy(sortByPrice = v) } },
-                onCharges = { if (it.size == 1) open(Screen.ChargeInfo(it[0])) else open(Screen.DayInfo(it)) },
-                onAdd = { open(Screen.EditSubscription(null)) }, onSample = model::loadSample,
+                onCharges = { if (it.size == 1) open(Kind.CHARGE, it[0].subscription.id, it[0].date.toEpochDay()) else open(Kind.DAY, day = it[0].date.toEpochDay()) },
+                onAdd = { open(Kind.EDIT_SUBSCRIPTION) }, onSample = model::loadSample,
             )
             Tab.SPENDING -> {
-                val totals = remember(data, settings) { spendingTotals(data.subscriptions, data.transactions, data.accounts, data.today, SpendingRules(settings.weeklyRolling, settings.monthlyRolling, firstDay)) }
-                SpendingScreen(data, totals, { open(Screen.Transactions(it)) }, { open(Screen.EditTransaction(null)) }, model::loadSample, { open(Screen.Import) })
+                val totals = remember(data, settings) { spendingTotals(data.subscriptions, data.transactions, data.accounts, data.today, rules) }
+                SpendingScreen(data, totals, { open(Kind.TRANSACTIONS, it.ordinal.toLong()) }, { open(Kind.EDIT_TRANSACTION) }, model::loadSample, { open(Kind.IMPORT) })
             }
         }
     }
-    TabBar(tab, { tab = it }, { open(Screen.Settings) })
+    TabBar(tab, { tab = it }, { open(Kind.SETTINGS) })
 
     screens.toList().forEach { screen ->
-        androidx.compose.runtime.key(screen) {
+        androidx.compose.runtime.key(screen.key) {
             val dismiss: () -> Unit = { screens.remove(screen) }
-            when (screen) {
-                is Screen.EditSubscription -> Sheet(if (screen.item == null) "Add Subscription" else "Edit Subscription", dismiss) { close ->
-                    val found = remember(data) { if (screen.item == null) findRepeating(data.transactions, data.subscriptions, data.today) else emptyList() }
-                    SubscriptionEditor(screen.item, data.today, found, onSave = { sub ->
+            fun chargesOn(day: Long) = LocalDate.ofEpochDay(day).let { d -> monthSummary(YearMonth.from(d), data.subscriptions, data.transactions, data.today).byDate[d] }
+            when (screen.kind) {
+                Kind.EDIT_SUBSCRIPTION -> Sheet(if (screen.id == null) "Add Subscription" else "Edit Subscription", dismiss) { close ->
+                    val item = latest(data.subscriptions.firstOrNull { it.id == screen.id })
+                    val repeating = remember(data) { if (screen.id == null) findRepeating(data.transactions, data.subscriptions, data.today) else emptyList() }
+                    SubscriptionEditor(item, data.today, repeating, onSave = { sub ->
                         model.save(sub)
                         close()
                         // Go to the month where the change shows, then let a new icon fly to its date.
                         val next = sub.renewals(month.atDay(1), month.atEndOfMonth()).firstOrNull()
-                        if (next == null) monthText = YearMonth.from(sub.anchor).toString()
-                        else if (screen.item == null && data.subscriptions.isNotEmpty()) scope.launch { delay(350); arrivals.play(listOf(next), tick) }
-                    }, onDelete = { model.delete(screen.item!!); close() })
+                        if (next == null) monthText = YearMonth.from(sub.nextRenewal(data.today)).toString()
+                        else if (screen.id == null && data.subscriptions.isNotEmpty()) scope.launch { delay(350); arrivals.play(listOf(next), tick) }
+                    }, onDelete = { item?.let(model::delete); close() })
                 }
-                is Screen.ChargeInfo -> Sheet(screen.charge.subscription.name, dismiss) { close ->
-                    ChargeDetail(screen.charge, data.today, data.accounts, onEdit = { close(); open(Screen.EditSubscription(screen.charge.subscription)) }, onHide = { model.setHidden(screen.charge.subscription, true); close() })
+                Kind.CHARGE -> latest(chargesOn(screen.day!!)?.firstOrNull { it.subscription.id == screen.id })?.let { charge ->
+                    Sheet(charge.subscription.name, dismiss) { close ->
+                        ChargeDetail(charge, data.today, data.accounts, onEdit = { close(); open(Kind.EDIT_SUBSCRIPTION, screen.id) }, onHide = { model.setHidden(charge.subscription, true); close() })
+                    }
                 }
-                is Screen.DayInfo -> Sheet(friendlyDate(screen.charges[0].date, data.today), dismiss) { close ->
-                    SheetBody { screen.charges.forEach { c -> ChargeRow(c, data.today) { close(); open(Screen.ChargeInfo(c)) } } }
+                Kind.DAY -> latest(chargesOn(screen.day!!))?.let { charges ->
+                    Sheet(friendlyDate(charges[0].date, data.today), dismiss) { close ->
+                        SheetBody { charges.forEach { c -> ChargeRow(c, data.today) { close(); open(Kind.CHARGE, c.subscription.id, screen.day) } } }
+                    }
                 }
-                is Screen.Transactions -> Sheet("${screen.period.adjective} Transactions", dismiss, full = true) {
-                    val totals = remember(data, settings) { spendingTotals(data.subscriptions, data.transactions, data.accounts, data.today, SpendingRules(settings.weeklyRolling, settings.monthlyRolling, firstDay)) }
-                    var deleting by remember { mutableStateOf<Transaction?>(null) }
-                    TransactionList(totals.first { it.period == screen.period }, data.today, model::setHidden, { open(Screen.EditTransaction(it)) }, { deleting = it })
-                    deleting?.let { t -> Confirm("Delete this transaction?", "${t.merchant} will be removed from your totals. This can't be undone.", "Delete", { deleting = null }) { model.delete(t) } }
+                Kind.TRANSACTIONS -> {
+                    val period = Period.entries[screen.id!!.toInt()]
+                    Sheet("${period.adjective} Transactions", dismiss, full = true) {
+                        val totals = remember(data, settings) { spendingTotals(data.subscriptions, data.transactions, data.accounts, data.today, rules) }
+                        var deleting by remember { mutableStateOf<Transaction?>(null) }
+                        TransactionList(totals.first { it.period == period }, data.today, model::setHidden, { open(Kind.EDIT_TRANSACTION, it.id) }, { deleting = it })
+                        deleting?.let { t -> Confirm("Delete this transaction?", "${t.merchant} will be removed from your totals. This can't be undone.", "Delete", { deleting = null }) { model.delete(t) } }
+                    }
                 }
-                is Screen.EditTransaction -> Sheet(if (screen.item == null) "Add Transaction" else "Edit Transaction", dismiss) { close ->
-                    TransactionEditor(screen.item, data.today, data.accounts, onImport = { close(); open(Screen.Import) }, onSave = { model.save(it); close() })
+                Kind.EDIT_TRANSACTION -> Sheet(if (screen.id == null) "Add Transaction" else "Edit Transaction", dismiss) { close ->
+                    TransactionEditor(latest(data.transactions.firstOrNull { it.id == screen.id }), data.today, data.accounts, onImport = { close(); open(Kind.IMPORT) }, onSave = { model.save(it); close() })
                 }
-                is Screen.EditAccount -> Sheet(if (screen.item == null) "Add Account" else "Edit Account", dismiss) { close -> AccountEditor(screen.item) { model.save(it); close() } }
-                Screen.Import -> Sheet("Import Transactions", dismiss) { close ->
+                Kind.EDIT_ACCOUNT -> Sheet(if (screen.id == null) "Add Account" else "Edit Account", dismiss) { close ->
+                    AccountEditor(latest(data.accounts.firstOrNull { it.id == screen.id })) { model.save(it); close() }
+                }
+                Kind.IMPORT -> Sheet("Import Transactions", dismiss) { close ->
                     ImportOptions(data.accounts) { account -> importInto = account; picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")); close() }
                 }
-                Screen.Settings -> Sheet("Settings", dismiss, full = true) {
-                    SettingsBody(settings, data, SettingsActions(
+                Kind.SETTINGS -> Sheet("Settings", dismiss, full = true) {
+                    SettingsBody(settings.copy(reminders = settings.reminders && allowed), data, SettingsActions(
                         update = model::update,
                         reminders = { on ->
                             when {
@@ -197,17 +235,21 @@ private fun Main(data: Data.Ready, model: MainViewModel, onAppLock: (Boolean) ->
                             }
                         },
                         appLock = onAppLock,
-                        addAccount = { open(Screen.EditAccount(null)) }, editAccount = { open(Screen.EditAccount(it)) }, saveAccount = model::save, deleteAccount = model::delete,
-                        import = { open(Screen.Import) }, hidden = { open(Screen.Hidden) }, licenses = { open(Screen.Licenses) },
+                        addAccount = { open(Kind.EDIT_ACCOUNT) }, editAccount = { open(Kind.EDIT_ACCOUNT, it.id) }, include = model::setIncluded, deleteAccount = model::delete,
+                        import = { open(Kind.IMPORT) }, hidden = { open(Kind.HIDDEN) }, licenses = { open(Kind.LICENSES) },
                         loadSample = model::loadSample, removeSample = model::removeSample, deleteAll = model::deleteEverything,
                     ))
                 }
-                Screen.Hidden -> Sheet("Hidden Subscriptions", dismiss) { HiddenSubscriptions(data.subscriptions.filter { it.hidden }) { model.setHidden(it, false) } }
-                Screen.Licenses -> Sheet("Licenses", dismiss) { Licenses() }
+                Kind.HIDDEN -> Sheet("Hidden Subscriptions", dismiss) { HiddenSubscriptions(data.subscriptions.filter { it.hidden }) { model.setHidden(it, false) } }
+                Kind.LICENSES -> Sheet("Licenses", dismiss) { Licenses() }
             }
         }
     }
 
+    found?.let { file ->
+        val n = file.transactions.size
+        Confirm(if (n == 1) "Add 1 transaction?" else "Add $n transactions?", file.summary(settings.symbol), "Add", { model.found.value = null }, destructive = false) { model.import(file) }
+    }
     if (explain) Confirm(
         "Notifications are off", "To get renewal reminders, allow notifications for Big Numbers in your phone's settings.", "Open settings", { explain = false }, destructive = false,
     ) { context.startActivity(Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SystemSettings.EXTRA_APP_PACKAGE, context.packageName)) }

@@ -43,7 +43,7 @@ import com.bignumbersclone.domain.money
 class SettingsActions(
     val update: ((Settings) -> Settings) -> Unit,
     val reminders: (Boolean) -> Unit, val appLock: (Boolean) -> Unit,
-    val addAccount: () -> Unit, val editAccount: (Account) -> Unit, val saveAccount: (Account) -> Unit, val deleteAccount: (Account) -> Unit,
+    val addAccount: () -> Unit, val editAccount: (Account) -> Unit, val include: (Account, Boolean) -> Unit, val deleteAccount: (Account) -> Unit,
     val import: () -> Unit, val hidden: () -> Unit, val licenses: () -> Unit,
     val loadSample: () -> Unit, val removeSample: () -> Unit, val deleteAll: () -> Unit,
 )
@@ -97,7 +97,7 @@ fun SettingsBody(settings: Settings, data: Data.Ready, actions: SettingsActions)
             Hairline()
             PanelRow("Licenses", onClick = actions.licenses) { GlyphIcon(Glyphs.Forward, p.chevron, 15.dp) }
         }
-        Text("Everything you enter stays on this phone.", Modifier.fillMaxWidth().padding(top = 16.dp), style = Type.note, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text("Your data stays on this phone. If phone backup is on, it keeps an encrypted copy.", Modifier.fillMaxWidth().padding(top = 16.dp), style = Type.note, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
     if (confirm) Confirm("Delete everything?", "All subscriptions, transactions and accounts on this phone will be deleted. This can't be undone.", "Delete everything", { confirm = false }, onConfirm = actions.deleteAll)
 }
@@ -159,7 +159,7 @@ private fun AccountCard(account: Account, actions: SettingsActions) {
         AnimatedVisibility(open) {
             Column {
                 Hairline()
-                ToggleRow("Include in totals", account.included) { actions.saveAccount(account.copy(included = it)) }
+                ToggleRow("Include in totals", account.included) { actions.include(account, it) }
                 Hairline()
                 PanelRow("Edit account", onClick = { actions.editAccount(account) })
                 Hairline()
