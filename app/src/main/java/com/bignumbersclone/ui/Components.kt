@@ -21,9 +21,12 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
@@ -165,7 +168,7 @@ fun Sheet(title: String, onDismiss: () -> Unit, full: Boolean = false, content: 
     // A sheet is a window of its own, closed before the screen under it. This keeps a half-filled form with the screen, through the app lock and restarts.
     val kept = rememberSaveableStateHolder()
     ModalBottomSheet(
-        onDismissRequest = onDismiss, modifier = Modifier.padding(top = top), sheetState = state, containerColor = p.background, contentColor = p.ink,
+        onDismissRequest = onDismiss, modifier = Modifier.padding(top = top).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)), sheetState = state, containerColor = p.background, contentColor = p.ink,
         shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp), scrimColor = Color.Black.copy(alpha = if (p.isDark) .5f else .2f),
         dragHandle = { Box(Modifier.semantics { contentDescription = "Drag handle" }.padding(top = 6.dp).size(58.dp, 4.dp).background(p.chevron.copy(alpha = .5f), CircleShape)) },
         contentWindowInsets = { WindowInsets(0) },
@@ -184,7 +187,7 @@ fun Sheet(title: String, onDismiss: () -> Unit, full: Boolean = false, content: 
 
 @Composable
 fun SheetBody(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 19.dp).padding(top = 8.dp, bottom = 24.dp),
+    modifier.imePadding().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(horizontal = 19.dp).padding(top = 8.dp, bottom = 24.dp),
     content = content,
 )
 

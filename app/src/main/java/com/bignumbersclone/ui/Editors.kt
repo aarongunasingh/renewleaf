@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -194,7 +195,7 @@ fun ChargeDetail(charge: Charge, today: LocalDate, accounts: List<Account>, onEd
         Panel {
             PanelRow("Repeats") { Text(sub.cadence.label, style = Type.body, color = p.muted) }
             Hairline()
-            PanelRow("Next renewal") { Text(sub.nextRenewal(if (charge.paid) maxOf(today, charge.date.plusDays(1)) else today).format(long), style = Type.body, color = p.muted) }
+            PanelRow("Next renewal") { Text(sub.nextRenewal(if (charge.paid) maxOf(today, charge.date.plusDays(1)) else today).format(long), Modifier.weight(1.4f), style = Type.body, color = p.muted, textAlign = TextAlign.End) }
         }
         val t = charge.transaction
         GroupLabel(if (t != null) "Bank transaction" else "Estimate")
