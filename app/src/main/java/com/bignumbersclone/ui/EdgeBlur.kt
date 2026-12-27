@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -29,7 +30,8 @@ import kotlin.math.ceil
 @Composable
 fun EdgeBlur(top: Dp, bottom: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val background = LocalPalette.current.background
-    val whole = rememberGraphicsLayer()
+    // Offscreen, so the five uses below share one drawing of the screen.
+    val whole = rememberGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
     val soft = List(2) { rememberGraphicsLayer() }
     val strong = List(2) { rememberGraphicsLayer() }
     Box(

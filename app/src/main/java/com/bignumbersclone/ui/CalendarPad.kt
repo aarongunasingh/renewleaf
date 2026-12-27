@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
@@ -134,7 +135,8 @@ fun CalendarPad(
     val p = LocalPalette.current
     val view = LocalView.current
     val flip = remember { FlipState(month) }
-    val turningPage = rememberGraphicsLayer()
+    // Offscreen: the page becomes one texture, which the curl then draws in strips. Replaying its text and shadows per strip is far too slow.
+    val turningPage = rememberGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
     val navigate by rememberUpdatedState(onMonth)
     val shownMonth by rememberUpdatedState(month)
     LaunchedEffect(month) { flip.turnTo(month) }
