@@ -125,7 +125,7 @@ fun SubscriptionsScreen(
     val background = LocalPalette.current.background
 
     Box(Modifier.fillMaxSize().scrollMarker(scroll)) {
-        EdgeBlur(top = insets.calculateTopPadding() + BAR_HEIGHT + 16.dp, bottom = insets.calculateBottomPadding() + 104.dp) {
+        EdgeBlur(top = insets.calculateTopPadding() + BAR_HEIGHT + 16.dp, bottom = insets.calculateBottomPadding() + 104.dp, scrolled = { scroll.value > 0 }) {
             Box(Modifier.fillMaxSize().background(background).verticalScroll(scroll), Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
                     Spacer(Modifier.height(insets.calculateTopPadding() + BAR_HEIGHT))

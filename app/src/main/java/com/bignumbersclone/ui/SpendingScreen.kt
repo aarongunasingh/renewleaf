@@ -62,9 +62,10 @@ import kotlin.math.abs
 fun SpendingScreen(data: Data.Ready, totals: List<PeriodTotal>, onPeriod: (Period) -> Unit, onAdd: () -> Unit, onSample: () -> Unit, onImport: () -> Unit) {
     val p = LocalPalette.current
     val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val scroll = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
-        EdgeBlur(top = insets.calculateTopPadding() + BAR_HEIGHT + 16.dp, bottom = insets.calculateBottomPadding() + 104.dp) {
-            Box(Modifier.fillMaxSize().background(p.background).verticalScroll(rememberScrollState()), Alignment.TopCenter) {
+        EdgeBlur(top = insets.calculateTopPadding() + BAR_HEIGHT + 16.dp, bottom = insets.calculateBottomPadding() + 104.dp, scrolled = { scroll.value > 0 }) {
+            Box(Modifier.fillMaxSize().background(p.background).verticalScroll(scroll), Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 27.dp)) {
                     Spacer(Modifier.height(insets.calculateTopPadding() + BAR_HEIGHT + 14.dp))
                     totals.forEachIndexed { i, total ->

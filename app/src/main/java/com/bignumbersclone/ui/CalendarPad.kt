@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -71,6 +72,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateStyle
 import java.util.Locale
+import kotlin.math.pow
 
 /** Measured from the straight-on reference; see docs/ANALYSIS.md. */
 object Pad {
@@ -158,18 +160,21 @@ fun CalendarPad(
         ) {
             val cell = (maxWidth - Pad.gridInset * 2) / 7
             Sheets()
-            Page(flip.base, today, firstDay, arrivals, summary(flip.base), showHeader = true, onStep = { go(shownMonth.plusMonths(it)) }, onToday = { go(YearMonth.from(today)) }, onCharges = onCharges)
-            flip.turning?.let { turning ->
-                // Recorded, not drawn: the canvas below bends the recording.
-                Box(
-                    Modifier.clearAndSetSemantics {}.drawWithContent {
-                        turningPage.record { this@drawWithContent.drawContent() }
-                    },
-                ) { Page(turning, today, firstDay, arrivals, summary(turning), showHeader = false, onStep = {}, onToday = {}, onCharges = {}) }
+            // Keyed by month, so the page already on screen is kept when it starts to turn and only the new one is built.
+            for (m in listOfNotNull(flip.base, flip.turning)) key(m) {
+                val turning = m == flip.turning
+                // The turning page is recorded, not drawn: the canvas below bends the recording.
+                val recorded = Modifier.clearAndSetSemantics {}.drawWithContent { turningPage.record { this@drawWithContent.drawContent() } }
+                Box(if (turning) recorded else Modifier) {
+                    Page(m, today, firstDay, arrivals, summary(m), showHeader = !turning, onStep = { go(shownMonth.plusMonths(it)) }, onToday = { go(YearMonth.from(today)) }, onCharges = { if (!turning) onCharges(it) })
+                }
             }
             if (flip.turning != null) Canvas(Modifier.fillMaxWidth().height(Pad.height)) { drawFlatPage(turningPage, flip.progress.value, Pad.corner.toPx(), p) }
             Rings(Modifier.fillMaxWidth())
-            if (flip.turning != null) Canvas(Modifier.fillMaxWidth().height(Pad.height)) { drawRoll(flip.progress.value, Pad.corner.toPx(), p) }
+            if (flip.turning != null) Canvas(Modifier.fillMaxWidth().height(Pad.height)) {
+                drawRoll(flip.progress.value, Pad.corner.toPx(), p)
+                if (flip.progress.value >= Curl.RODS_IN_FRONT) rings(p.isDark)
+            }
             // Flights belong to the month on the pad; they are above everything, so they can start off-screen.
             if (flip.turning == null) {
                 val days = calendarDays(flip.base, firstDay)
@@ -181,6 +186,8 @@ fun CalendarPad(
                         val rows = days.size / 7
                         Flight(
                             charge, date, arrivals, fromLeft = i % 2 == 1 || index % 7 == 0,
+                            // Waiting icons line the edges from top to bottom in the order they leave.
+                            startY = lerp(-150f, 254f, i / (arrivals.flying.size - 1).coerceAtLeast(1).toFloat()).dp,
                             x = Pad.gridInset + cell * (index % 7 + .5f), y = Pad.gridTop + Pad.gridHeight / rows * (index / 7 + .5f), width = maxWidth,
                         )
                     }
@@ -191,18 +198,17 @@ fun CalendarPad(
 }
 
 @Composable
-private fun Flight(charge: Charge, date: LocalDate, arrivals: Arrivals, fromLeft: Boolean, x: Dp, y: Dp, width: Dp) {
+private fun Flight(charge: Charge, date: LocalDate, arrivals: Arrivals, fromLeft: Boolean, startY: Dp, x: Dp, y: Dp, width: Dp) {
     BrandTile(
         charge.subscription, Pad.tile,
         Modifier.offset(x - Pad.tile / 2, y - Pad.tile / 2).clearAndSetSemantics {}.graphicsLayer {
             val t = arrivals.flight(date)
             alpha = if (t >= 1f) 0f else 1f
             val e = t * t * (3 - 2 * t)
-            // A shallow arc: sideways first, then down onto the date.
-            val startX = (if (fromLeft) -60.dp else width + 60.dp) - x
-            val startY = -(y * .35f)
-            translationX = startX.toPx() * (1 - e) * (1 - e * .35f)
-            translationY = startY.toPx() * (1 - e) - 34.dp.toPx() * 4 * e * (1 - e) * .5f
+            // Thrown from half behind the screen edge: sideways first, then it drops onto the date.
+            val startX = (if (fromLeft) -Pad.margin else width + Pad.margin) - x
+            translationX = startX.toPx() * (1 - e)
+            translationY = (startY - y).toPx() * (1 - t.pow(2.2f)) - 12.dp.toPx() * 4 * t * (1 - t)
             val s = lerp(2.05f, 1f, e)
             scaleX = s; scaleY = s
             rotationZ = lerp(if (fromLeft) -16f else 14f, tilt(date), e)
@@ -339,10 +345,12 @@ private fun DayNumber(date: LocalDate, inMonth: Boolean, isToday: Boolean, spoke
 @Composable
 private fun Rings(modifier: Modifier) {
     val dark = LocalPalette.current.isDark
-    Canvas(modifier.height(1.dp)) {
-        val inset = 35.4.dp.toPx()
-        for (i in 0 until 13) ring(Offset(inset + (size.width - inset * 2) * i / 12f, 0f), dark)
-    }
+    Canvas(modifier.height(1.dp)) { rings(dark) }
+}
+
+private fun DrawScope.rings(dark: Boolean) {
+    val inset = 35.4.dp.toPx()
+    for (i in 0 until 13) ring(Offset(inset + (size.width - inset * 2) * i / 12f, 0f), dark)
 }
 
 private fun DrawScope.ring(at: Offset, dark: Boolean) {

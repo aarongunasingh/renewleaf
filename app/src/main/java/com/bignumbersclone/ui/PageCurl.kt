@@ -65,6 +65,10 @@ const val CURL_MS = 930
  */
 internal object Curl {
     private const val FRAMES = 56f
+
+    /** Once the roll has cleared the holes it is behind the rings, so from here on they are drawn over it. */
+    const val RODS_IN_FRONT = 40 / FRAMES
+
     private val lowerKeys = floatArrayOf(0f, 1f, 2f, .86f, 6f, .756f, 10f, .63f, 14f, .496f, 18f, .40f, 22f, .31f, 26f, .227f, 30f, .147f, 34f, .08f, 38f, .042f, 42f, .008f, 46f, 0f, 56f, -.008f)
     private val bandKeys = floatArrayOf(0f, 0f, 8f, 0f, 14f, .072f, 18f, .125f, 22f, .24f, 26f, .324f, 30f, .377f, 34f, .378f, 38f, .352f, 42f, .273f, 46f, .18f, 50f, .10f, 54f, .025f, 56f, 0f)
     private val tiltKeys = floatArrayOf(0f, 0f, 2f, 1.6f, 6f, 3.8f, 10f, 4.0f, 14f, 4.4f, 18f, 5.4f, 22f, 5f, 26f, 4.1f, 30f, 3.2f, 34f, 2.1f, 38f, 1.2f, 42f, .7f, 46f, 0f, 56f, 0f)
@@ -151,7 +155,7 @@ fun DrawScope.drawFlatPage(page: GraphicsLayer, t: Float, corner: Float, palette
 
 }
 
-/** The back of the page, rolled into a cylinder that comes slightly closer than the pad and passes over the rings. */
+/** The back of the page, rolled into a cylinder that comes slightly closer than the pad. */
 fun DrawScope.drawRoll(t: Float, corner: Float, palette: Palette) {
     val h = size.height
     val w = size.width
@@ -162,12 +166,13 @@ fun DrawScope.drawRoll(t: Float, corner: Float, palette: Palette) {
     if (band < 1f) return
     val bulge = w * .021f * (band / (.378f * h))
     val top = lower - band
-    val head = CornerRadius(min(corner * .85f, band / 2), min(corner * .8f, band / 2))
-    val foot = CornerRadius(min(corner * .55f, band / 2), min(corner * .5f, band / 2))
+    // Only the height is limited by the roll, so its ends taper to a point as it thins out.
+    val head = CornerRadius(corner * .62f, min(corner * .6f, band / 2))
+    val foot = CornerRadius(corner * .62f, min(corner * .5f, band / 2))
     val roll = Path().apply { addRoundRect(RoundRect(-bulge, top, w + bulge, lower, head, head, foot, foot)) }
     rotate(tilt, pivot) {
         // The page's own edge, showing as two small tips where the roll rounds away.
-        drawRect(palette.card, Offset(0f, lower - foot.y), Size(w, foot.y))
+        if (t < Curl.RODS_IN_FRONT) drawRect(palette.card, Offset(0f, lower - 3.dp.toPx()), Size(w, 3.dp.toPx()))
         drawIntoCanvas {
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.paper.toArgb()

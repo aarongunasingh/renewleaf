@@ -6,6 +6,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.app.KeyguardManager
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -50,6 +51,14 @@ class MainActivity : ComponentActivity() {
         val app = application as App
         locked = app.prefs.settings.value.appLock
         if (savedInstanceState == null) debugLaunch(intent, model)
+        // Keeps the splash up until there is something to show, so no blank screen comes between them.
+        window.decorView.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (!locked && model.data.value == Data.Loading) return false
+                window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
         setContent {
             val settings by model.settings.collectAsStateWithLifecycle()
             val dark = when (settings.appearance) {

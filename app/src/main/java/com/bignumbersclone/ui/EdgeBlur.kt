@@ -26,9 +26,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
 
-/** Content melts into the background under the title bar and the tab bar: the closer to the edge, the blurrier. */
+/**
+ * Content melts into the background under the title bar and the tab bar: the closer to the edge, the blurrier.
+ * Until something has [scrolled] under the title bar there is nothing to blur there, so that half is skipped.
+ */
 @Composable
-fun EdgeBlur(top: Dp, bottom: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun EdgeBlur(top: Dp, bottom: Dp, scrolled: () -> Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val background = LocalPalette.current.background
     // Offscreen, so the five uses below share one drawing of the screen.
     val whole = rememberGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
@@ -38,7 +41,7 @@ fun EdgeBlur(top: Dp, bottom: Dp, modifier: Modifier = Modifier, content: @Compo
         modifier.drawWithContent {
             whole.record { this@drawWithContent.drawContent() }
             drawLayer(whole)
-            edge(whole, soft[0], strong[0], top.toPx(), atTop = true, background)
+            if (scrolled()) edge(whole, soft[0], strong[0], top.toPx(), atTop = true, background)
             edge(whole, soft[1], strong[1], bottom.toPx(), atTop = false, background)
         },
     ) { content() }
