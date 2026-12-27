@@ -68,7 +68,6 @@ import java.time.format.TextStyle as DateStyle
 import java.util.Locale
 
 val BAR_HEIGHT = 44.dp
-private val HEADER_HEIGHT = 141.8.dp
 
 fun friendlyDate(date: LocalDate, today: LocalDate): String {
     val day = when (date) {
@@ -130,9 +129,10 @@ fun SubscriptionsScreen(
             Box(Modifier.fillMaxSize().background(background).verticalScroll(scroll), Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
                     Spacer(Modifier.height(insets.calculateTopPadding() + BAR_HEIGHT))
-                    Box(Modifier.fillMaxWidth().height(HEADER_HEIGHT)) {
+                    Box(Modifier.fillMaxWidth()) {
                         BigAmount(shown.totalCents, Modifier.align(Alignment.TopCenter).offset(y = 12.dp).padding(horizontal = 20.dp))
-                        Box(Modifier.fillMaxWidth().offset(y = 93.4.dp).height(21.dp), Alignment.Center) {
+                        // Heights are minimums, so a large font pushes the calendar down and nothing is cut off.
+                        Box(Modifier.fillMaxWidth().padding(top = 93.4.dp, bottom = 27.4.dp).heightIn(min = 21.dp), Alignment.Center) {
                             val caption = when (shown.caption) {
                                 MonthSummary.Caption.REMAINING -> "Remaining this month"
                                 MonthSummary.Caption.DUE -> "Due in $monthName"
@@ -231,7 +231,7 @@ private fun EmptyCalendar(onAdd: () -> Unit, onSample: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 23.5.dp).padding(top = 28.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
         Text("No subscriptions yet", style = Type.section, color = p.ink)
-        Text("Add one to see what's left to pay this month and what renews next.", style = Type.note, color = p.muted, textAlign = TextAlign.Center)
+        Text("See what's left to pay this month and what renews next.", style = Type.note, color = p.muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
         PrimaryButton("Add a subscription", onClick = onAdd)
         QuietButton("Try sample data", onClick = onSample)

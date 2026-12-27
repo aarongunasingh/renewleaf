@@ -99,8 +99,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val repeats = result.transactions.size - added
             when {
                 added == 0 -> "Already imported. Nothing new in this file."
-                repeats > 0 -> "Added $added transactions, skipped $repeats already here."
-                else -> "Added $added transactions."
+                repeats > 0 -> "Added $added new, skipped $repeats already here."
+                else -> "Added $added ${if (added == 1) "transaction" else "transactions"}."
             }
         } catch (e: CsvException) { e.message!! } catch (_: IOException) { "Couldn't read that file." } catch (_: SecurityException) { "Couldn't open that file." }
         _messages.send(message)

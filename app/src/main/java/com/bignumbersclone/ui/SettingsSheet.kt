@@ -99,7 +99,7 @@ fun SettingsBody(settings: Settings, data: Data.Ready, actions: SettingsActions)
         }
         Text("Everything you enter stays on this phone.", Modifier.fillMaxWidth().padding(top = 16.dp), style = Type.note, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
-    if (confirm) Confirm("Delete everything?", "All subscriptions, transactions and accounts on this phone will be deleted. This can't be undone.", "Delete everything", { confirm = false }, actions.deleteAll)
+    if (confirm) Confirm("Delete everything?", "All subscriptions, transactions and accounts on this phone will be deleted. This can't be undone.", "Delete everything", { confirm = false }, onConfirm = actions.deleteAll)
 }
 
 @Composable

@@ -3,6 +3,7 @@ package com.bignumbersclone
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import android.hardware.biometrics.BiometricPrompt
+import android.app.KeyguardManager
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.view.WindowManager
@@ -35,6 +36,7 @@ import com.bignumbersclone.ui.GlyphIcon
 import com.bignumbersclone.ui.Glyphs
 import com.bignumbersclone.ui.LocalBrands
 import com.bignumbersclone.ui.LocalPalette
+import com.bignumbersclone.ui.LocalSecure
 import com.bignumbersclone.ui.PrimaryButton
 import com.bignumbersclone.ui.Type
 
@@ -65,7 +67,7 @@ class MainActivity : ComponentActivity() {
                 if (settings.appLock) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
             BigNumbersTheme(dark, settings.symbol) {
-                CompositionLocalProvider(LocalBrands provides app.brands) {
+                CompositionLocalProvider(LocalBrands provides app.brands, LocalSecure provides settings.appLock) {
                     if (locked) LockScreen { unlock() } else AppRoot(model, onAppLock = ::setAppLock)
                 }
             }
@@ -86,21 +88,20 @@ class MainActivity : ComponentActivity() {
     private fun unlock() = authenticate("Unlock Big Numbers") { locked = false }
 
     /** Turning the lock on or off both need proof that it is the owner. */
-    private fun setAppLock(on: Boolean) = authenticate(if (on) "Turn on app lock" else "Turn off app lock") { model.update { it.copy(appLock = on) } }
+    private fun setAppLock(on: Boolean) = authenticate(if (on) "Turn on app lock" else "Turn off app lock") { locked = false; model.update { it.copy(appLock = on) } }
 
     private fun authenticate(title: String, onSuccess: () -> Unit) {
         if (asking) return
+        if (!getSystemService(KeyguardManager::class.java).isDeviceSecure) {
+            // Removing the phone's screen lock already needed its PIN, and there is nothing left to check against.
+            if (locked) { model.update { it.copy(appLock = false) }; locked = false } else model.notify("Set a screen lock on your phone first.")
+            return
+        }
         asking = true
         BiometricPrompt.Builder(this).setTitle(title).setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build()
             .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { asking = false; onSuccess() }
-                override fun onAuthenticationError(code: Int, message: CharSequence) {
-                    asking = false
-                    if (code == BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL) {
-                        // The screen lock was removed, so there is nothing left to check against.
-                        if (locked) { model.update { it.copy(appLock = false) }; locked = false } else model.notify("Set a screen lock on your phone first.")
-                    }
-                }
+                override fun onAuthenticationError(code: Int, message: CharSequence) { asking = false }
             })
     }
 }

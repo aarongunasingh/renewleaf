@@ -76,11 +76,12 @@ fun BrandTile(subscription: Subscription, size: Dp, modifier: Modifier = Modifie
     val colors = brand?.background ?: listOf(lerp(base, Color.White, .18f), base)
     val shape = remember(size) { ContinuousShape(size * .235f) }
     val card = LocalPalette.current.card
+    val edge = if (LocalPalette.current.isDark) Color.White.copy(alpha = .13f) else Color.Black.copy(alpha = .07f)
     Box(
         modifier.size(size).dropShadow(shape, Shadow(radius = size * .09f, color = Color.Black, offset = DpOffset(0.dp, size * .035f), alpha = .16f)),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(size)) { drawTile(brand, colors, paid, card, shape) }
+        Canvas(Modifier.size(size)) { drawTile(brand, colors, paid, card, edge, shape) }
         if (brand == null) {
             Text(
                 subscription.name.trim().take(1).uppercase(), color = Color.White.copy(alpha = 1f - .25f * paid),
@@ -90,12 +91,12 @@ fun BrandTile(subscription: Subscription, size: Dp, modifier: Modifier = Modifie
     }
 }
 
-private fun DrawScope.drawTile(brand: Brand?, colors: List<Color>, paid: Float, card: Color, shape: ContinuousShape) {
+private fun DrawScope.drawTile(brand: Brand?, colors: List<Color>, paid: Float, card: Color, edge: Color, shape: ContinuousShape) {
     fun Color.settled() = mix(this, mix(muted(this), card, .34f), paid)
     val outline = shape.createOutline(size, layoutDirection, this)
     drawOutline(outline, Brush.verticalGradient(colors.map { it.settled() }))
-    // Hairline so white tiles keep an edge on the white card.
-    drawOutline(outline, Color.Black.copy(alpha = .07f), style = androidx.compose.ui.graphics.drawscope.Stroke(size.width * .012f))
+    // Hairline so white tiles keep an edge on the white card, and black ones on the dark card.
+    drawOutline(outline, edge, style = androidx.compose.ui.graphics.drawscope.Stroke(size.width * .012f))
     brand ?: return
     val scale = size.width * brand.glyphSize / maxOf(brand.width, brand.height)
     withTransform({

@@ -64,12 +64,12 @@ private fun typed(cents: Long?) = cents?.let { "${it / 100}.${centsPart(it)}" }.
 val accountColors = listOf(0xFFD0783E, 0xFF7E5A9B, 0xFF4B5AA8, 0xFF3D8B64, 0xFFB4574A, 0xFF5B7F8C).map { androidx.compose.ui.graphics.Color(it) }
 
 @Composable
-fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, destructive: Boolean = true, onConfirm: () -> Unit) {
     val p = LocalPalette.current
     AlertDialog(
         onDismiss, containerColor = p.card, shape = RoundedCornerShape(28.dp),
         title = { Text(title, style = Type.month, color = p.ink) }, text = { Text(text, style = Type.body, color = p.muted) },
-        confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(action, style = Type.button, color = p.danger) } },
+        confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(action, style = Type.button, color = if (destructive) p.danger else p.ink) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel", style = Type.button, color = p.ink) } },
     )
 }
@@ -131,8 +131,11 @@ fun SubscriptionEditor(existing: Subscription?, today: LocalDate, suggestions: L
             Panel {
                 suggestions.take(5).forEachIndexed { i, s ->
                     if (i > 0) Hairline()
-                    PanelRow(brands.forName(s.merchant)?.name ?: s.merchant, detail = "${money(s.amountCents, LocalCurrency.current)} ${s.cadence.label.lowercase()}, seen ${s.count} times", onClick = {
-                        onSave(Subscription(name = brands.forName(s.merchant)?.name ?: s.merchant, brand = brands.forName(s.merchant)?.key, amountCents = s.amountCents, cadence = s.cadence, anchor = s.lastCharge))
+                    // Statement text often runs on into a city name, so the first word alone is worth a try.
+                    val known = brands.forName(s.merchant) ?: brands.forName(s.merchant.substringBefore(' '))
+                    val title = known?.name ?: s.merchant
+                    PanelRow(title, detail = "${money(s.amountCents, LocalCurrency.current)} ${s.cadence.label.lowercase()}, seen ${s.count} times", onClick = {
+                        onSave(Subscription(name = title, brand = known?.key, amountCents = s.amountCents, cadence = s.cadence, anchor = s.lastCharge))
                     }) { GlyphIcon(Glyphs.Plus, p.chevron, 18.dp) }
                 }
             }
@@ -168,7 +171,7 @@ fun SubscriptionEditor(existing: Subscription?, today: LocalDate, suggestions: L
             QuietButton("Delete subscription", color = p.danger) { deleting = true }
         }
     }
-    if (deleting) Confirm("Delete ${existing?.name}?", "It will be removed from every month, past and future. This can't be undone.", "Delete", { deleting = false }, onDelete)
+    if (deleting) Confirm("Delete ${existing?.name}?", "It will be removed from every month, past and future. This can't be undone.", "Delete", { deleting = false }, onConfirm = onDelete)
 }
 
 /** What a tap on a renewal shows: the charge, where the figure came from, and what can be done about it. */
@@ -183,7 +186,9 @@ fun ChargeDetail(charge: Charge, today: LocalDate, accounts: List<Account>, onEd
             BrandTile(sub, 64.dp)
             Spacer(Modifier.height(4.dp))
             BigAmount(charge.amountCents, Modifier.padding(horizontal = 12.dp))
-            Text((if (charge.paid) "Paid " else "Due ") + friendlyDate(charge.date, today).replaceFirstChar { it.lowercase() }.let { if (charge.date.toEpochDay() - today.toEpochDay() in -1..1) it else friendlyDate(charge.date, today) }, style = Type.subtitle, color = p.subtitle)
+            val date = friendlyDate(charge.date, today)
+            val near = charge.date.toEpochDay() - today.toEpochDay() in -1..1 // "today", not a weekday name
+            Text((if (charge.paid) "Paid " else "Due ") + if (near) date.replaceFirstChar { it.lowercase() } else date, style = Type.subtitle, color = p.subtitle)
         }
         Panel {
             PanelRow("Repeats") { Text(sub.cadence.label, style = Type.body, color = p.muted) }

@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.launch
 
 /** The pale raised surface used by round buttons, chips and the tab bar. */
@@ -158,6 +160,8 @@ fun Sheet(title: String, onDismiss: () -> Unit, full: Boolean = false, content: 
         shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp), scrimColor = Color.Black.copy(alpha = if (p.isDark) .5f else .2f),
         dragHandle = { Box(Modifier.padding(top = 6.dp).size(58.dp, 4.dp).background(p.chevron.copy(alpha = .5f), CircleShape)) },
         contentWindowInsets = { WindowInsets(0) },
+        // Follows the app's own theme, which can differ from the phone's.
+        properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = !p.isDark, isAppearanceLightNavigationBars = !p.isDark, securePolicy = if (LocalSecure.current) SecureFlagPolicy.SecureOn else SecureFlagPolicy.SecureOff),
     ) {
         Column(if (full) Modifier.fillMaxHeight() else Modifier) {
             Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 19.dp), contentAlignment = Alignment.Center) {

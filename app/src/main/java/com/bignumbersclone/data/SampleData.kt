@@ -40,7 +40,7 @@ fun sampleData(today: LocalDate): SampleData {
             tx("Farmers Market", 1441, 5, 1),
             tx("Trader Joe's", 6218, 8), tx("Shell", 4870, 9, 1), tx("Bookshop", 3425, 11, 2),
             tx("Whole Foods Market", 11240, 12), tx("Lyft", 1860, 13), tx("Target", 9415, 15),
-            tx("Delta Air Lines", 37840, 18, 2), tx("Sweetgreen", 1725, 20), tx("CVS Pharmacy", 2236, 22, 1),
+            tx("Delta Air Lines", 37800, 18, 2), tx("Sweetgreen", 1725, 20), tx("CVS Pharmacy", 2236, 22, 1),
             tx("Con Edison", 11873, 25, 1), tx("Blue Bottle Coffee", 825, 27),
             tx("Trader Joe's", 7120, 31), tx("Best Buy", 21999, 34, 2), tx("Uniqlo", 8990, 38),
             tx("Whole Foods Market", 13280, 41), tx("Shell", 5210, 44, 1), tx("Nobu", 24650, 47, 2),

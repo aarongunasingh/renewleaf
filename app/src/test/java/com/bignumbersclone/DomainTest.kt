@@ -110,7 +110,7 @@ class SpendingTest {
         val s = sampleData(today)
         val accounts = s.accounts.mapIndexed { i, a -> a.copy(id = i.toLong()) }
         val totals = spendingTotals(s.subscriptions, s.transactions, accounts, today, SpendingRules())
-        assertEquals(listOf(1248L, 286L, 58L), totals.map { it.totalCents / 100 })
+        assertEquals(listOf(1248L, 286L, 58L), totals.map { (it.totalCents + 50) / 100 })
         assertTrue(totals.all { it.changePercent != null })
     }
 
@@ -207,5 +207,11 @@ class CsvTest {
         assertEquals(1250L, parseTypedAmount("12,5")); assertNull(parseTypedAmount("0")); assertNull(parseTypedAmount("-3"))
         assertNull(parseTypedAmount("1.234")); assertNull(parseTypedAmount("1e9")); assertNull(parseTypedAmount(""))
         assertEquals("$1,248.05", money(124805, "$"))
+    }
+
+    @Test fun statementTextBecomesAReadableName() {
+        assertEquals("Hulu", displayName("HULU 877-8244858 CA"))
+        assertEquals("Corner Bakery", displayName("SQ *CORNER BAKERY, LLC"))
+        assertEquals("Trader Joe's", displayName("Trader Joe's"))
     }
 }

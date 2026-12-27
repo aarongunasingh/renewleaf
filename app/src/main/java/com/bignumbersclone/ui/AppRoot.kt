@@ -4,17 +4,13 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings as SystemSettings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -33,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,10 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -96,6 +88,9 @@ private sealed interface Screen {
 fun AppRoot(model: MainViewModel, onAppLock: (Boolean) -> Unit) {
     val data by model.data.collectAsStateWithLifecycle()
     val p = LocalPalette.current
+    val context = LocalContext.current
+    // Toasts sit above open sheets, which are windows of their own, and TalkBack reads them out.
+    LaunchedEffect(Unit) { model.messages.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
     Box(Modifier.fillMaxSize().background(p.background)) {
         when (val d = data) {
             // The database opens in a few frames, so a skeleton here would only flash.
@@ -103,7 +98,6 @@ fun AppRoot(model: MainViewModel, onAppLock: (Boolean) -> Unit) {
             Data.Failed -> Problem(model::retry)
             is Data.Ready -> Main(d, model, onAppLock)
         }
-        Messages(model)
     }
 }
 
@@ -212,7 +206,7 @@ private fun Main(data: Data.Ready, model: MainViewModel, onAppLock: (Boolean) ->
     }
 
     if (explain) Confirm(
-        "Notifications are off", "To get renewal reminders, allow notifications for Big Numbers in your phone's settings.", "Open settings", { explain = false },
+        "Notifications are off", "To get renewal reminders, allow notifications for Big Numbers in your phone's settings.", "Open settings", { explain = false }, destructive = false,
     ) { context.startActivity(Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SystemSettings.EXTRA_APP_PACKAGE, context.packageName)) }
 }
 
@@ -249,18 +243,4 @@ private fun Problem(onRetry: () -> Unit) = Column(Modifier.fillMaxSize().padding
     Text("Couldn't open your data", style = Type.section, color = LocalPalette.current.ink)
     Text("Nothing has been deleted. Try again, and restart your phone if it keeps happening.", style = Type.note, color = LocalPalette.current.muted, textAlign = TextAlign.Center)
     PrimaryButton("Try again", Modifier.widthIn(max = 260.dp), onClick = onRetry)
-}
-
-/** Short results such as "Added 42 transactions." slide in under the status bar. */
-@Composable
-private fun Messages(model: MainViewModel) {
-    val p = LocalPalette.current
-    var text by remember { mutableStateOf("") }
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { model.messages.collect { text = it; visible = true; delay(3200); visible = false; delay(250) } }
-    Box(Modifier.fillMaxWidth().padding(WindowInsets.safeDrawing.asPaddingValues()).padding(horizontal = 24.dp), Alignment.TopCenter) {
-        AnimatedVisibility(visible, enter = slideInVertically { -it * 2 } + fadeIn(), exit = slideOutVertically { -it * 2 } + fadeOut()) {
-            Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }.glass(RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 12.dp), style = Type.note, color = p.ink, textAlign = TextAlign.Center)
-        }
-    }
 }

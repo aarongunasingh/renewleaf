@@ -52,6 +52,9 @@ private val Dark = Palette(
 val LocalPalette = staticCompositionLocalOf { Light }
 val LocalCurrency = staticCompositionLocalOf { "$" }
 
+/** True while app lock is on, so sheets block screenshots along with the main window. */
+val LocalSecure = staticCompositionLocalOf { false }
+
 /**
  * Open Runde stands in for SF Pro Rounded and Inter for SF Pro, which may only be used on Apple platforms.
  * Sizes and tracking are fitted so words come out the same width and height as in the reference.

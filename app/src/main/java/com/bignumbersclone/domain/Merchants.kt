@@ -20,6 +20,11 @@ fun merchantKey(name: String): String = name.lowercase()
     .take(2).joinToString(" ")
     .ifEmpty { name.lowercase().trim() }
 
+/** Statement text like "HULU 877-8244858 CA" becomes "Hulu". A name that already reads well is kept. */
+fun displayName(merchant: String): String =
+    if (merchant.any(Char::isLowerCase) && merchant.none { it.isDigit() || it == '*' }) merchant.trim()
+    else merchantKey(merchant).split(" ").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+
 fun sameMerchant(a: String, b: String): Boolean {
     val x = merchantKey(a)
     val y = merchantKey(b)
@@ -52,5 +57,5 @@ fun findRepeating(transactions: List<Transaction>, tracked: List<Subscription>, 
             charges.all { abs(it.amountCents - latest.amountCents) * 5 <= latest.amountCents }
         val current = ChronoUnit.DAYS.between(latest.date, today) <= gaps.max() * 3 / 2
         if (charges.size < needed || !steady || !current || tracked.any { sameMerchant(it.name, latest.merchant) }) return@mapNotNull null
-        Suggestion(latest.merchant, latest.amountCents, cadence, latest.date, charges.size)
+        Suggestion(displayName(latest.merchant), latest.amountCents, cadence, latest.date, charges.size)
     }.sortedByDescending { it.amountCents }
