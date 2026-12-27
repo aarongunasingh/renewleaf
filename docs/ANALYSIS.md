@@ -21,8 +21,8 @@ listening.
 | Frames | Time | What happens |
 |---|---|---|
 | 1–91 | 0–1.5 s | Six app icons wait at the screen edges, then fly onto their dates one after another. Paid ones fade and gain a tick about 80 ms after landing. |
-| 91–245 | 1.5–4.1 s | The page scrolls to the Upcoming and Charges lists and back. Content blurs under the title and tab bars. |
-| 246–302 | 4.1–5.0 s | Tap on the forward arrow. Digits roll from $31.98 to $78.96 while the page curls up and away to show January. |
+| 91–240 | 1.5–4.0 s | The page scrolls to the Upcoming and Charges lists and back. Content blurs under the title and tab bars. |
+| 241–302 | 4.0–5.0 s | Tap on the forward arrow. Digits roll from $31.98 to $78.96 in 0.13 s while the page starts to lift, then curls up and away to show January. |
 | 302–480 | 5.0–8.0 s | January, with six charges due and the "Today" button. |
 
 ## Observed, stated or inferred
@@ -66,9 +66,9 @@ The full set, with the dark theme, is in [Theme.kt](../app/src/main/java/com/big
 | Motion | Value |
 |---|---|
 | Icon flights, first and last frame | Notion 1–15, Google One 11–31, Spotify 21–46, Figma 31–61, Dropbox 41–76, Netflix 61–91 |
-| Digit roll | Starts on the tap. Digits follow each other by 33 ms, each sliding, blurring and fading |
-| Page turn | 56 frames, 0.93 s, keyed by position every few frames in [PageCurl.kt](../app/src/main/java/com/bignumbersclone/ui/PageCurl.kt) |
-| Rings during the turn | Hidden by the roll until frame 40 of 56, then drawn in front of it |
+| Digit roll | Starts on the tap. Digits follow each other by one frame, each sliding, blurring and fading for 80 ms. An unchanged digit rolls too when its neighbour changes: the 9 in .98 to .96 |
+| Page turn | 61 frames, 1.02 s. The edge rests for three frames, then lifts. Keyed by position every few frames in [PageCurl.kt](../app/src/main/java/com/bignumbersclone/ui/PageCurl.kt) |
+| Rings during the turn | Hidden by the roll until frame 45 of 61, then drawn in front of it |
 
 ## Known differences
 
@@ -78,6 +78,9 @@ The full set, with the dark theme, is in [Theme.kt](../app/src/main/java/com/big
 | Some brand marks redrawn by hand | Not in the freely licensed icon set. Disney+ and Hulu get a coloured letter |
 | Spending has an add button | The original fills this tab from a bank connection. Here transactions are typed or imported |
 | Settings says "3/3 in totals", not "3/3 connected" | Nothing is connected to a bank |
+| Dropbox and Netflix are up to about three frames off in mid-flight | Their paths are simplified curves |
+| Importing asks first: "Add 5 transactions?" | An addition, so a misread bank file is caught before it is saved |
+| Sample totals differ by a few dollars | They are calculated from the sample purchases, not fixed text |
 | Android's own shadows, sheets and haptics | The iOS ones do not exist on Android |
 
 ## Feature checklist
@@ -103,3 +106,28 @@ The full set, with the dark theme, is in [Theme.kt](../app/src/main/java/com/big
 | Notifications for new transactions | Not built. Needs the bank connection |
 | Monthly Pace and AI recaps | Not built. No picture of them, and recaps need a server |
 | Home-screen widgets, Siri, purchases | Not built |
+
+## Compared with the reference
+
+| Picture | Shows |
+|---|---|
+| [calendar.jpg](comparison/calendar.jpg) | The Subscriptions tab beside the last video frame and the store picture |
+| [other-screens.jpg](comparison/other-screens.jpg) | Spending, Transactions, Settings and dark mode beside the store pictures |
+| [page-turn.jpg](comparison/page-turn.jpg) | Eight moments of the page turn |
+| [icons-landing.jpg](comparison/icons-landing.jpg) | Six moments of the icons landing |
+
+In the two motion pictures the app ran 5 to 12 times slower, so that single moments could be captured. Each is paired with
+the video frame showing the same stage. The times belong to the video.
+
+## What was checked
+
+| Check | Result |
+|---|---|
+| Automated tests, 27 December 2026 | 59 passed, none failed or skipped |
+| Android lint | 0 errors, 9 warnings: newer library versions and style notes |
+| By hand on an Android 15 emulator | Adding, editing, deleting and hiding; both animations; a bank file import with a real file picker; a 9:00 reminder; app lock with a PIN; a half-filled form after Android closed the app; upgrade from database version 1 with data; dark mode; animations off; text at 1.5 and 2 times; landscape with buttons at the side |
+| Idle use, release build | No frames drawn while nothing changes |
+| Start time, release build | 1.5 to 2.7 s from closed on this emulator, which is slow. Not representative of a phone |
+
+**Not checked:** a real phone; smoothness at 60 frames a second, which this emulator cannot show; TalkBack by ear, since only
+the names and order it reads were tested; fingerprint and face unlock, since only the PIN was.

@@ -3,6 +3,11 @@
 A native Android rebuild of the iOS app Big Numbers: a wall calendar of subscription renewals with a page that turns,
 and spending totals for the month, week and day. Everything stays on the phone. There is no account and no server.
 
+| | | | |
+|---|---|---|---|
+| ![Subscriptions](docs/screenshots/subscriptions.jpg) | ![Next month](docs/screenshots/subscriptions-next-month.jpg) | ![Spending](docs/screenshots/spending.jpg) | ![Dark](docs/screenshots/subscriptions-dark.jpg) |
+
+All screens are in [docs/screenshots](docs/screenshots), and pictures beside the original in [docs/comparison](docs/comparison).
 What was measured from the reference, what had to be inferred, and what differs is in [docs/ANALYSIS.md](docs/ANALYSIS.md).
 
 ## Build and run
@@ -21,10 +26,10 @@ Works on Android 12 (API 31) and later.
 Debug builds accept two launch options, used to compare screens with the reference:
 
 ```powershell
-adb shell am start -n com.bignumbersclone/.MainActivity --es today 2026-12-24 --es seed video
+adb shell am start -S -n com.bignumbersclone/.MainActivity --es today 2026-12-24 --es seed video
 ```
 
-`today` pins the date. `seed` **replaces all data** with `video`, `store` or `empty`. Release builds ignore both.
+`-S` restarts the app, which only reads the options when it starts. `today` pins the date. `seed` **replaces all data** with `video`, `store` or `empty`. Release builds ignore both.
 
 ## Test
 
@@ -32,8 +37,8 @@ adb shell am start -n com.bignumbersclone/.MainActivity --es today 2026-12-24 --
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 ```
 
-The tests need no phone. They cover billing dates, totals, matching, CSV import, the database, reminders, and the real
-screens: adding a subscription, turning pages, quick taps, control names and sizes. Five screens are compared with the
+The 59 tests need no phone. They cover billing dates, totals, matching, CSV import, the database and its upgrade,
+reminders, app lock, and the real screens: adding a subscription, turning pages, quick taps, control names and sizes. Five screens are compared with the
 approved pictures in `app/src/test/screens`. After an intended change, delete a picture and run the tests to record it
 again. The pictures are drawn by Robolectric, which leaves out the blur under the bars.
 
@@ -66,19 +71,23 @@ Decisions worth knowing:
 - **Money is whole cents**, never fractions.
 - **The page turn is drawn by hand**, by recording the page as a picture and bending strips of it. No library does this
   curl, and its timing follows the video frame by frame.
-- **One view model, no dependency-injection library.** The app has two screens and three tables.
-- **Importing a file twice is safe.** Each row gets a key, and rows already present are skipped.
-- **Database changes:** raise `version` in `Database.kt` and add a Room migration. Past versions are in `app/schemas`.
+- **One view model, no dependency-injection library.** The app has two screens and four tables.
+- **Importing a file twice is safe.** Each row gets a key, and rows already present, or deleted since, are skipped. A summary
+  is shown before anything is saved.
+- **Database changes:** raise `version` in `Database.kt` and add a Room migration, as was done for version 2. Past
+  versions are in `app/schemas`.
   There is no fallback that wipes data.
 
 ## Privacy
 
 The app has no internet permission. Backups go to Google only when end-to-end encrypted. App lock uses the phone's own
-fingerprint, face or PIN, and hides the app in the recent-apps view.
+fingerprint, face or PIN. It also blacks out screenshots and the recent-apps view, and keeps names and prices out of
+reminders.
 
 ## Limits
 
-- Text grows to 1.5 times normal size. Past that the calendar no longer fits.
+- Text on the two main screens grows to 1.5 times normal size. Past that the calendar no longer fits. Forms and dialogs
+  follow the phone's setting up to 2 times.
 - Some small grey text is about 3.7:1 contrast, as in the original. Raising the contrast in Android 14 or later darkens it.
 - Interface text is in English. Month and weekday names follow the phone's language.
 - Reminders arrive at about 9:00. Android may delay them to save battery.
