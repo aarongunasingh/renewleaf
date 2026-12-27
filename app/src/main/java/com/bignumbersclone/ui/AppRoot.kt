@@ -41,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -216,7 +218,9 @@ private fun TabBar(tab: Tab, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
     val p = LocalPalette.current
     val view = LocalView.current
     val bottom = maxOf(WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + 4.dp, 21.5.dp)
-    Box(Modifier.fillMaxSize().padding(bottom = bottom), Alignment.BottomCenter) {
+    // The pill sits in the middle, but on a narrow phone it moves over so the settings button keeps clear of the edge.
+    val half = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } / 2
+    Box(Modifier.fillMaxSize().padding(bottom = bottom).offset(x = minOf(0.dp, half - 172.dp)), Alignment.BottomCenter) {
         Box(Modifier.size(183.dp, 60.dp).glass(CircleShape, p.glass.copy(alpha = .86f)).padding(4.dp)) {
             val x by animateDpAsState(if (tab == Tab.SPENDING) 0.dp else 84.4.dp, spring(dampingRatio = .78f, stiffness = 420f), label = "tab")
             Box(Modifier.offset(x = x).size(90.6.dp, 52.dp).background(p.selected.copy(alpha = .8f), CircleShape))

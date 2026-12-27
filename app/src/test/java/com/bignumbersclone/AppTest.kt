@@ -1,6 +1,7 @@
 package com.bignumbersclone
 
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -41,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -87,6 +89,24 @@ class StorageTest {
         }
         assertEquals(listOf("Added 2 transactions.", "Already imported. Nothing new in this file."), said)
         assertEquals(2, app.dao.transactionsNow().size)
+    }
+
+    @Test fun `data that cannot be opened is reported, kept, and can be tried again`() {
+        // A file from a newer version of the app: Room refuses it, and must not wipe it.
+        val file = app.getDatabasePath("bignumbers.db").apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 99 }
+        val model = MainViewModel(app)
+        awaitData(model) { it == Data.Failed }
+        assertEquals(99, SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { it.version })
+        SQLiteDatabase.deleteDatabase(file)
+        model.retry()
+        awaitData(model) { it is Data.Ready }
+    }
+
+    private fun awaitData(model: MainViewModel, want: (Data) -> Boolean) {
+        val end = System.nanoTime() + 10_000_000_000
+        while (!want(model.data.value) && System.nanoTime() < end) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) }
+        assertTrue("was ${model.data.value}", want(model.data.value))
     }
 
     @Test fun `reminders missing after moving phones are scheduled again`() {
@@ -196,6 +216,16 @@ class ScreenTest {
         open("video", "Remaining this month"); ui.waitForIdle(); compare("subscriptions")
         ui.onNodeWithContentDescription("Next month").performClick(); await(hasText("Due in January")); ui.waitForIdle(); compare("january")
         ui.onNodeWithContentDescription("Spending").performClick(); ui.waitForIdle(); compare("spending")
+    }
+
+    @Test fun `a small phone with the largest text looks as approved`() {
+        RuntimeEnvironment.setQualifiers("w320dp-h568dp-xhdpi"); RuntimeEnvironment.setFontScale(2f)
+        open("video", "Remaining this month"); ui.waitForIdle(); compare("small-large-text")
+    }
+
+    @Test fun `dark theme looks as approved`() {
+        RuntimeEnvironment.setQualifiers("+night")
+        open("video", "Remaining this month"); ui.waitForIdle(); compare("dark")
     }
 
     private fun compare(name: String) {

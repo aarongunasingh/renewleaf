@@ -43,7 +43,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.bignumbersclone.domain.Charge
@@ -246,7 +249,7 @@ private fun Page(
                 Modifier.fillMaxWidth().offset(y = Pad.headerCenter - 22.dp).height(44.dp).padding(start = 20.dp, end = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(6.5.dp)) {
+                Row(Modifier.weight(1f).shrinkToFit().semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(6.5.dp)) {
                     Text(month.month.getDisplayName(DateStyle.FULL_STANDALONE, locale), style = Type.month, color = p.ink, maxLines = 1)
                     Text(month.year.toString(), style = Type.year, color = p.year, maxLines = 1)
                 }
@@ -280,6 +283,15 @@ private fun Page(
                 }
             }
         }
+    }
+}
+
+/** Scales a line down when a narrow phone or large text leaves too little room, so the year is never cut short. */
+private fun Modifier.shrinkToFit() = layout { line, limits ->
+    val placed = line.measure(Constraints(maxHeight = limits.maxHeight))
+    val fit = (limits.maxWidth / placed.width.toFloat()).coerceAtMost(1f)
+    layout(limits.maxWidth, placed.height) {
+        placed.placeWithLayer(0, 0) { scaleX = fit; scaleY = fit; transformOrigin = TransformOrigin(0f, .5f) }
     }
 }
 

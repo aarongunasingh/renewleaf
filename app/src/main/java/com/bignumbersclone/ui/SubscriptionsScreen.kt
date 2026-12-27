@@ -83,7 +83,7 @@ fun friendlyDate(date: LocalDate, today: LocalDate): String {
 @Composable
 fun TitleBar(title: String, onAdd: () -> Unit, addLabel: String, modifier: Modifier = Modifier) {
     val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-    Box(modifier.padding(top = top).fillMaxWidth().widthIn(max = 480.dp).height(BAR_HEIGHT).padding(horizontal = 19.5.dp)) {
+    Box(modifier.padding(top = top).fillMaxWidth().height(BAR_HEIGHT).padding(horizontal = 19.5.dp)) {
         Crossfade(title, Modifier.align(Alignment.Center), tween(120), label = "title") {
             Text(it, style = Type.nav, color = LocalPalette.current.title, modifier = Modifier.semantics { heading() }, maxLines = 1)
         }
