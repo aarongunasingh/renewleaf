@@ -107,23 +107,11 @@ The full set, with the dark theme, is in [Theme.kt](../app/src/main/java/io/gith
 | Monthly Pace and AI recaps | Not built. No picture of them, and recaps need a server |
 | Home-screen widgets, Siri, purchases | Not built |
 
-## Compared with the reference
-
-| Picture | Shows |
-|---|---|
-| [calendar.jpg](comparison/calendar.jpg) | The Subscriptions tab beside the last video frame and the store picture |
-| [other-screens.jpg](comparison/other-screens.jpg) | Spending, Transactions, Settings and dark mode beside the store pictures |
-| [page-turn.jpg](comparison/page-turn.jpg) | Eight moments of the page turn |
-| [icons-landing.jpg](comparison/icons-landing.jpg) | Six moments of the icons landing |
-
-In the two motion pictures the app ran 5 to 12 times slower, so that single moments could be captured. Each is paired with
-the video frame showing the same stage. The times belong to the video.
-
 ## What was checked
 
 | Check | Result |
 |---|---|
-| Automated tests, 27 December 2026 | 61 passed, none failed or skipped |
+| Automated tests, 29 December 2026 | 61 passed, none failed or skipped, three runs in a row |
 | Android lint | 0 errors, 9 warnings: newer library versions and style notes |
 | By hand on an Android 15 emulator | Adding, editing, deleting and hiding; both animations; a bank file import with a real file picker; a 9:00 reminder; app lock with a PIN; a half-filled form after Android closed the app; upgrade from database version 1 with data; dark mode; animations off; text at 1.5 and 2 times; landscape with buttons at the side |
 | Idle use, release build | No frames drawn while nothing changes |
