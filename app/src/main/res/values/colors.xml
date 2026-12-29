@@ -1,4 +1,5 @@
 <resources>
     <color name="window">#F0EFEB</color>
     <color name="ink">#443E36</color>
+    <color name="icon_background">#1F4A36</color>
 </resources>

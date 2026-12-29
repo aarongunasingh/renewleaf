@@ -12,7 +12,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales"
-        android:theme="@style/Theme.BigNumbers">
+        android:theme="@style/Theme.Renewleaf">
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density"

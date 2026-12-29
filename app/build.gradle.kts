@@ -13,11 +13,11 @@ val keystore = Properties().apply {
 }
 
 android {
-    namespace = "com.bignumbersclone"
+    namespace = "io.github.aarongunasingh.renewleaf"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.bignumbersclone"
+        applicationId = "io.github.aarongunasingh.renewleaf"
         minSdk = 31
         targetSdk = 36
         versionCode = 1
