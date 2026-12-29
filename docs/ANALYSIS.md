@@ -61,13 +61,13 @@ All in dp, from the bottom of the status bar.
 | Tab pill / selected part / settings button | 183×60 / 90.6×52 / 60, 8.7 apart |
 
 Light colours: background `#F0EFEB`, card `#FFFEFC`, ink `#443E36`, cents `#7D7971`, caption `#746F68`, tick `#3D8B64`.
-The full set, with the dark theme, is in [Theme.kt](../app/src/main/java/com/bignumbersclone/ui/Theme.kt).
+The full set, with the dark theme, is in [Theme.kt](../app/src/main/java/io/github/aarongunasingh/renewleaf/ui/Theme.kt).
 
 | Motion | Value |
 |---|---|
 | Icon flights, first and last frame | Notion 1–15, Google One 11–31, Spotify 21–46, Figma 31–61, Dropbox 41–76, Netflix 61–91 |
 | Digit roll | Starts on the tap. Digits follow each other by one frame, each sliding, blurring and fading for 80 ms. An unchanged digit rolls too when its neighbour changes: the 9 in .98 to .96 |
-| Page turn | 61 frames, 1.02 s. The edge rests for three frames, then lifts. Keyed by position every few frames in [PageCurl.kt](../app/src/main/java/com/bignumbersclone/ui/PageCurl.kt) |
+| Page turn | 61 frames, 1.02 s. The edge rests for three frames, then lifts. Keyed by position every few frames in [PageCurl.kt](../app/src/main/java/io/github/aarongunasingh/renewleaf/ui/PageCurl.kt) |
 | Rings during the turn | Hidden by the roll until frame 45 of 61, then drawn in front of it |
 
 ## Known differences

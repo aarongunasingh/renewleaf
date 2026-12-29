@@ -1,0 +1,7 @@
+<!-- The launcher icon in one colour, for themed icons: gaps stand in for the colour changes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M34.9,35.1H35.6V39A4,4 0 0 0 43.6,39V35.1H50V39A4,4 0 0 0 58,39V35.1H64.4V39A4,4 0 0 0 72.4,39V35.1H73.1A6,6 0 0 1 79.1,41.1V50.5C76.5,57 70,56.8 65.3,58.8C58.5,61.8 53.5,68.5 50.6,77.8H34.9A6,6 0 0 1 28.9,71.8V41.1A6,6 0 0 1 34.9,35.1Z" />
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M53.7,77.8C56.2,70 60.5,64 66.5,61.6C71.5,59.6 77.4,59.2 79.1,54.5C79.1,70 73.5,77.8 60,77.8ZM53.7,77.8C60,69.3 73,66.8 77.5,58.7C74.3,68.3 62.3,70.8 53.7,77.8Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.6" android:strokeLineCap="round" android:pathData="M39.6,32.5V39M54,32.5V39M68.4,32.5V39" />
+</vector>

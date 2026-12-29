@@ -1,7 +1,10 @@
-# Big Numbers for Android
+# Renewleaf
 
-A native Android rebuild of the iOS app Big Numbers: a wall calendar of subscription renewals with a page that turns,
-and spending totals for the month, week and day. Everything stays on the phone. There is no account and no server.
+A wall calendar of subscription renewals for Android, with a page that turns, and spending totals for the month, week
+and day. Everything stays on the phone. There is no account and no server.
+
+Renewleaf is a native Android rebuild of the iOS app Big Numbers. It is independent, and not connected to that app or its
+makers.
 
 | | | | |
 |---|---|---|---|
@@ -26,7 +29,7 @@ Works on Android 12 (API 31) and later.
 Debug builds accept two launch options, used to compare screens with the reference:
 
 ```powershell
-adb shell am start -S -n com.bignumbersclone/.MainActivity --es today 2026-12-24 --es seed video
+adb shell am start -S -n io.github.aarongunasingh.renewleaf/.MainActivity --es today 2026-12-24 --es seed video
 ```
 
 `-S` restarts the app, which only reads the options when it starts. `today` pins the date. `seed` **replaces all data** with `video`, `store` or `empty`. Release builds ignore both.
@@ -44,14 +47,14 @@ again. The pictures are drawn by Robolectric, which leaves out the blur under th
 
 ## Release
 
-1. Create a key with `keytool -genkeypair -v -keystore release.jks -alias bignumbers -keyalg RSA -keysize 4096 -validity 10000`.
+1. Create a key with `keytool -genkeypair -v -keystore release.jks -alias renewleaf -keyalg RSA -keysize 4096 -validity 10000`.
 2. Copy `keystore.properties.example` to `keystore.properties` and fill it in. Git ignores both files.
 3. Run `./gradlew :app:bundleRelease` for Google Play, or `:app:assembleRelease` for an APK.
 
 Without step 2 the release APK builds but is unsigned, so phones refuse to install it.
 
-**Before publishing,** change the name and app icon, which belong to the original, and check each company's rules for
-showing its logo. Remove `docs/comparison`, which contains pictures from the original.
+**Before publishing,** check each company's rules for showing its logo. Remove `docs/comparison`, which contains pictures
+from the original, and take it out of the git history too.
 
 ## How it is put together
 
